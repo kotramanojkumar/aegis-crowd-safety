@@ -1,0 +1,25 @@
+services:
+  aegis:
+    build: .
+    ports:
+      - "8765:8765"
+    environment:
+      AEGIS_MODE: live
+      AEGIS_HOST: 0.0.0.0
+      AEGIS_PORT: 8765
+      AEGIS_DB: /data/aegis.sqlite3
+      AEGIS_ADMIN_USER: ${AEGIS_ADMIN_USER:?Set AEGIS_ADMIN_USER in .env}
+      AEGIS_ADMIN_PASSWORD: ${AEGIS_ADMIN_PASSWORD:?Set AEGIS_ADMIN_PASSWORD in .env}
+      AEGIS_SECRET_KEY: ${AEGIS_SECRET_KEY:?Set AEGIS_SECRET_KEY in .env}
+      AEGIS_PUBLIC_URL: ${AEGIS_PUBLIC_URL:?Set AEGIS_PUBLIC_URL to this computer's trusted HTTPS LAN URL}
+      AEGIS_TLS_CERT: /certs/aegis.pem
+      AEGIS_TLS_KEY: /certs/aegis-key.pem
+      AEGIS_MODEL_PATH: /models/person-detector.pt
+      AEGIS_SAMPLE_SECONDS: 0.5
+    volumes:
+      - aegis-data:/data
+      - ./models:/models:ro
+      - ./certs:/certs:ro
+    restart: unless-stopped
+volumes:
+  aegis-data:
