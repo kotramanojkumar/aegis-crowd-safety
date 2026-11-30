@@ -422,7 +422,11 @@ export function App() {
       setToken(res.access_token);
       setPassword('');
     } catch (err) {
-      handleApiError(err, 'Login failed.');
+      if (err instanceof ApiError) {
+        setErrorBanner(err.detail);
+      } else {
+        handleApiError(err, 'Login failed.');
+      }
     } finally {
       setAuthLoading(false);
     }
