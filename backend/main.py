@@ -110,18 +110,43 @@ def register_user(
 
 
 def _ensure_bootstrap_admin() -> None:
-    """Register bootstrap admin when AEGIS_BOOTSTRAP_ADMIN_PASSWORD is configured."""
+    """Idempotently seed bootstrap admin only if no admin user exists in DB or store."""
     boot_pw = os.getenv("AEGIS_BOOTSTRAP_ADMIN_PASSWORD", "").strip()
     if not boot_pw:
         return
     boot_user = os.getenv("AEGIS_BOOTSTRAP_ADMIN_USER", "admin").strip() or "admin"
-    if boot_user not in _USER_STORE:
-        register_user(
-            user_id="00000000-0000-0000-0000-000000000001",
-            username=boot_user,
-            password=boot_pw,
-            role=Role.admin,
-        )
+    if boot_user in _USER_STORE:
+        return
+    try:
+        repo = get_repository()
+        if hasattr(repo, "get_user_credentials"):
+            existing = repo.get_user_credentials(boot_user)
+            if existing is not None:
+                # Never overwrite an existing administrator password in PostgreSQL.
+                return
+            if hasattr(repo, "upsert_user_credentials"):
+                pw_hash = hash_password(boot_pw)
+                uid = repo.upsert_user_credentials(
+                    username=boot_user,
+                    full_name="Aegis Administrator",
+                    role=Role.admin,
+                    password_hash=pw_hash,
+                )
+                _USER_STORE[boot_user] = UserRecord(
+                    user_id=uid,
+                    username=boot_user,
+                    role=Role.admin,
+                    password_hash=pw_hash,
+                )
+                return
+    except Exception:
+        pass
+    register_user(
+        user_id="00000000-0000-0000-0000-000000000001",
+        username=boot_user,
+        password=boot_pw,
+        role=Role.admin,
+    )
 
 
 def _ensure_dev_seed_users() -> None:
