@@ -17,6 +17,7 @@ from backend.auth import (
 )
 from backend.config import get_settings
 from backend.contracts import LoginRequest, Role, TokenResponse, UserClaims
+from backend.middleware import SecurityHeadersMiddleware, SlidingWindowRateLimiter
 from backend.pairing import router as pairing_router
 from backend.routes import (
     analytics_router,
@@ -117,6 +118,8 @@ def _ensure_dev_seed_users() -> None:
 
 app = FastAPI(title="Aegis Crowd Safety API", version="0.3.0")
 
+app.add_middleware(SlidingWindowRateLimiter)
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

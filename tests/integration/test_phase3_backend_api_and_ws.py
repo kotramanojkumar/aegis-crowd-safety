@@ -358,10 +358,10 @@ def test_responder_gps_consent_and_availability(client: TestClient) -> None:
     assert resp_data["lon"] is None
     assert resp_data["is_stale"] is True
 
-    # Toggle availability
+    # Toggle availability (supervisor updates responder profile)
     avail_resp = client.patch(
         f"/api/v1/responders/{resp_id}/availability",
-        headers=med_headers,
+        headers=sup_headers,
         json={"is_available": True},
     )
     assert avail_resp.status_code == 200
@@ -371,7 +371,7 @@ def test_responder_gps_consent_and_availability(client: TestClient) -> None:
     fresh_ts = datetime.now(timezone.utc).isoformat()
     loc_ok = client.post(
         f"/api/v1/responders/{resp_id}/location",
-        headers=med_headers,
+        headers=sup_headers,
         json={
             "lat": 12.9718,
             "lon": 77.5949,
@@ -388,7 +388,7 @@ def test_responder_gps_consent_and_availability(client: TestClient) -> None:
     stale_ts = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
     loc_stale = client.post(
         f"/api/v1/responders/{resp_id}/location",
-        headers=med_headers,
+        headers=sup_headers,
         json={
             "lat": 12.9718,
             "lon": 77.5949,
@@ -402,7 +402,7 @@ def test_responder_gps_consent_and_availability(client: TestClient) -> None:
     # Withdraw consent -> coordinates cleared
     loc_revoked = client.post(
         f"/api/v1/responders/{resp_id}/location",
-        headers=med_headers,
+        headers=sup_headers,
         json={
             "lat": 12.9718,
             "lon": 77.5949,
@@ -435,7 +435,8 @@ def test_websocket_dashboard_receives_live_telemetry_and_capacity_alert(
     )
     zone_id = z_resp.json()["id"]
 
-    with client.websocket_connect("/ws/dashboard") as ws:
+    admin_token = admin_headers["Authorization"].split(" ", 1)[1]
+    with client.websocket_connect(f"/ws/dashboard?token={admin_token}") as ws:
         ingest_resp = client.post(
             "/api/v1/telemetry/counts",
             headers=sec_headers,

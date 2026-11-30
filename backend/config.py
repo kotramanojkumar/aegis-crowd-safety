@@ -23,12 +23,13 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def _reject_dev_secret_in_production(self) -> Settings:
+        dev_envs = {"development", "dev", "test", "testing"}
         if (
-            self.environment.lower() == "production"
+            self.environment.lower() not in dev_envs
             and self.jwt_secret == DEV_ONLY_JWT_SECRET_FALLBACK
         ):
             raise ValueError(
-                "AEGIS_JWT_SECRET must be set to a strong secret in production."
+                "AEGIS_JWT_SECRET must be set to a strong secret outside development/test."
             )
         return self
 

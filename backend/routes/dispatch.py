@@ -51,7 +51,6 @@ class CandidatesRequest(BaseModel):
     strategy: DispatchStrategy = "congestion_aware"
     required_role: Role | None = None
     zone_density_p_m2: float | None = Field(default=None, ge=0.0)
-    osrm_base_url: str | None = None
 
 
 class NotifyRequest(BaseModel):
@@ -148,7 +147,7 @@ def rank_incident_candidates(
         if payload.zone_density_p_m2 is not None
         else (zone.density_p_m2 if zone is not None else 0.0)
     )
-    osrm_client = OSRMClient(base_url=payload.osrm_base_url)
+    osrm_client = OSRMClient()
     dispatcher = CongestionAwareDispatcher(osrm_client=osrm_client)
     return dispatcher.rank_candidates(
         incident=incident,

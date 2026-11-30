@@ -7,7 +7,9 @@ import threading
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+
+from backend.auth import TokenError, decode_access_token
 
 ALLOWED_WS_EVENTS = frozenset(
     {
@@ -112,7 +114,21 @@ router = APIRouter(tags=["websocket"])
 
 @router.websocket("/ws/dashboard")
 async def dashboard_websocket(websocket: WebSocket) -> None:
-    """Real-time dashboard WebSocket stream."""
+    """Authenticated real-time dashboard WebSocket stream."""
+    token = websocket.query_params.get("token")
+    if not token:
+        auth_header = websocket.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
+    if not token:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+    try:
+        decode_access_token(token)
+    except TokenError:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     manager = get_ws_manager()
     await manager.connect(websocket)
     try:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -141,7 +141,15 @@ def update_availability(
     current_user: UserClaims = Depends(get_current_user),
     repo: InMemoryAegisRepository = Depends(get_repository),
 ) -> ResponderView:
-    """Update a responder's availability status."""
+    """Update a responder's availability status (self or admin/supervisor only)."""
+    if current_user.sub != responder_id and current_user.role not in {
+        Role.admin,
+        Role.supervisor,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to update another responder's availability.",
+        )
     try:
         record = repo.update_responder_availability(
             responder_id,
@@ -171,9 +179,23 @@ async def update_location(
     ws_manager: DashboardWebSocketManager = Depends(get_ws_manager),
 ) -> ResponderView:
     """Update responder GPS location while strictly enforcing gps_consent."""
-    updated_at = payload.location_updated_at or datetime.now(timezone.utc)
+    if current_user.sub != responder_id and current_user.role not in {
+        Role.admin,
+        Role.supervisor,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to update another responder's location.",
+        )
+    now_utc = datetime.now(timezone.utc)
+    updated_at = payload.location_updated_at or now_utc
     if updated_at.tzinfo is None:
         updated_at = updated_at.replace(tzinfo=timezone.utc)
+    if updated_at > now_utc + timedelta(seconds=30):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="location_updated_at cannot be more than 30 seconds in the future.",
+        )
 
     try:
         validated = ResponderLocationUpdate(

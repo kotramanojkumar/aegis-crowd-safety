@@ -440,7 +440,8 @@ def test_dispatch_routes_rbac_sim_scenario_notify_ws_and_escalate(client: TestCl
     assert plan["rejected"][0]["reason"] == "stale_gps"
 
     # Notify transitions Created -> Notified and broadcasts incident.state_changed over /ws/dashboard
-    with client.websocket_connect("/ws/dashboard") as ws:
+    admin_token = admin_headers["Authorization"].split(" ", 1)[1]
+    with client.websocket_connect(f"/ws/dashboard?token={admin_token}") as ws:
         notify_resp = client.post(
             f"/api/v1/dispatch/incidents/{incident_id}/notify",
             headers=admin_headers,

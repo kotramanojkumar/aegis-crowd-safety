@@ -113,7 +113,7 @@ async def reconnect_camera(
     """Trigger a camera reconnect attempt and broadcast camera.health_changed."""
     return await update_camera_health(
         camera_id=camera_id,
-        payload=CameraHealthUpdateRequest(health_status="OK", is_active=True),
+        payload=CameraHealthUpdateRequest(health_status="healthy", is_active=True),
         current_user=current_user,
         repo=repo,
         ws_manager=ws_manager,
@@ -160,25 +160,6 @@ async def update_camera_health(
         },
     )
     return camera
-
-
-@router.post("/{camera_id}/reconnect", response_model=CameraRecord)
-async def reconnect_camera(
-    camera_id: str,
-    current_user: UserClaims = Depends(
-        require_roles(Role.admin, Role.supervisor, Role.security)
-    ),
-    repo: InMemoryAegisRepository = Depends(get_repository),
-    ws_manager: DashboardWebSocketManager = Depends(get_ws_manager),
-) -> CameraRecord:
-    """Trigger a camera reconnect attempt and broadcast camera.health_changed."""
-    return await update_camera_health(
-        camera_id=camera_id,
-        payload=CameraHealthUpdateRequest(health_status="OK", is_active=True),
-        current_user=current_user,
-        repo=repo,
-        ws_manager=ws_manager,
-    )
 
 
 @router.delete("/{camera_id}")
