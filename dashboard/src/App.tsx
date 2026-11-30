@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Shield,
   ShieldAlert,
+  Sliders,
   Video,
   BarChart3,
 } from 'lucide-react';
@@ -20,7 +21,9 @@ import { AnalyticsPanel } from './components/AnalyticsPanel';
 import { CameraWall } from './components/CameraWall';
 import { IncidentPanel } from './components/IncidentPanel';
 import { KpiStrip } from './components/KpiStrip';
+import { PhonePairCapture } from './components/PhonePairCapture';
 import { VenueMap } from './components/VenueMap';
+import { ZoneSettingsPanel } from './components/ZoneSettingsPanel';
 import type {
   AnalyticsSummary,
   Camera,
@@ -30,9 +33,10 @@ import type {
   UserClaims,
   WsEvent,
   Zone,
+  ZoneType,
 } from './contracts/types';
 
-type NavTab = 'overview' | 'cameras' | 'map' | 'incidents' | 'analytics';
+type NavTab = 'overview' | 'cameras' | 'map' | 'incidents' | 'zones' | 'analytics';
 
 const TOKEN_STORAGE_KEY = 'aegis_jwt_token';
 
@@ -52,6 +56,11 @@ function upsertById<T>(
 }
 
 export function App() {
+  const [pairToken, setPairToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('pair_token') || (window.location.pathname === '/pair' ? params.get('token') : null);
+  });
   const [token, setToken] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem(TOKEN_STORAGE_KEY);
@@ -257,6 +266,45 @@ export function App() {
     setIncidents((prev) => upsertById(prev, updated, (i) => i.incident_id));
   };
 
+  const handleCreateZone = async (payload: {
+    code: string;
+    name: string;
+    zone_type: ZoneType;
+    capacity: number;
+    area_m2: number;
+    polygon: [number, number][];
+  }) => {
+    await apiClient.createZone(payload);
+    await fetchAll();
+  };
+
+  const handleUpdateZone = async (
+    zoneId: string,
+    payload: {
+      name?: string;
+      zone_type?: ZoneType;
+      capacity?: number;
+      area_m2?: number;
+    },
+  ) => {
+    await apiClient.updateZone(zoneId, payload);
+    await fetchAll();
+  };
+
+  if (pairToken) {
+    return (
+      <PhonePairCapture
+        pairToken={pairToken}
+        onExit={() => {
+          setPairToken(null);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/');
+          }
+        }}
+      />
+    );
+  }
+
   if (!token) {
     return (
       <div
@@ -381,6 +429,14 @@ export function App() {
           >
             <ShieldAlert size={14} />
             <span>Incidents</span>
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'zones' ? 'active' : ''}`}
+            onClick={() => setActiveTab('zones')}
+          >
+            <Sliders size={14} />
+            <span>Zones &amp; Capacity</span>
           </button>
           <button
             type="button"
@@ -525,6 +581,13 @@ export function App() {
               onResolve={handleResolve}
             />
 
+            <ZoneSettingsPanel
+              zones={zones}
+              canEdit={user?.role === 'admin' || user?.role === 'supervisor'}
+              onCreateZone={handleCreateZone}
+              onUpdateZone={handleUpdateZone}
+            />
+
             <AnalyticsPanel analytics={analytics} zones={zones} />
           </>
         )}
@@ -555,6 +618,15 @@ export function App() {
             onAcknowledge={handleAcknowledge}
             onAssign={handleAssign}
             onResolve={handleResolve}
+          />
+        )}
+
+        {activeTab === 'zones' && (
+          <ZoneSettingsPanel
+            zones={zones}
+            canEdit={user?.role === 'admin' || user?.role === 'supervisor'}
+            onCreateZone={handleCreateZone}
+            onUpdateZone={handleUpdateZone}
           />
         )}
 

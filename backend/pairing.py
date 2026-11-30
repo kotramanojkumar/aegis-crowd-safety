@@ -22,6 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.auth import require_roles
 from backend.config import get_settings
 from backend.contracts import Role, UserClaims
+from backend.database import EntityNotFoundError, InMemoryAegisRepository, get_repository
+from backend.ws import DashboardWebSocketManager, get_ws_manager
 
 DEFAULT_PAIRING_TTL_SECONDS = 300
 DEFAULT_CAMERA_SESSION_TTL_SECONDS = 3600
@@ -255,6 +257,7 @@ class PhoneFrameResponse(BaseModel):
     camera_id: str
     width: int
     height: int
+    person_count: int = 0
     lat: float | None = None
     lon: float | None = None
     gps_consent: bool
@@ -322,8 +325,23 @@ def _parse_optional_float(value: Any, name: str, low: float, high: float) -> flo
     return parsed
 
 
-def _decode_and_resize_in_ram(raw_bytes: bytes) -> tuple[int, int]:
-    """Decode JPEG bytes strictly in RAM via OpenCV and downscale width to <= 640px."""
+_HOG_DETECTOR: cv2.HOGDescriptor | None = None
+_HOG_LOCK = threading.Lock()
+
+
+def _get_hog_detector() -> cv2.HOGDescriptor:
+    global _HOG_DETECTOR
+    if _HOG_DETECTOR is None:
+        with _HOG_LOCK:
+            if _HOG_DETECTOR is None:
+                hog = cv2.HOGDescriptor()
+                hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
+                _HOG_DETECTOR = hog
+    return _HOG_DETECTOR
+
+
+def _decode_resize_and_count_in_ram(raw_bytes: bytes) -> tuple[int, int, int]:
+    """Decode JPEG bytes strictly in RAM, downscale width <= 640px, and estimate person count."""
     if not raw_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -350,8 +368,27 @@ def _decode_and_resize_in_ram(raw_bytes: bytes) -> tuple[int, int]:
         frame = cv2.resize(frame, (MAX_FRAME_WIDTH_PX, new_height), interpolation=cv2.INTER_AREA)
         height, width = frame.shape[:2]
 
+    person_count = 0
+    if width >= 64 and height >= 128:
+        try:
+            rects, _ = _get_hog_detector().detectMultiScale(
+                frame,
+                winStride=(8, 8),
+                padding=(8, 8),
+                scale=1.08,
+            )
+            person_count = int(len(rects))
+        except Exception:
+            person_count = 0
+
     # Frame array stays strictly in RAM and is never written to disk or DB.
-    return int(width), int(height)
+    return int(width), int(height), person_count
+
+
+def _decode_and_resize_in_ram(raw_bytes: bytes) -> tuple[int, int]:
+    """Decode JPEG bytes strictly in RAM via OpenCV and downscale width to <= 640px."""
+    width, height, _ = _decode_resize_and_count_in_ram(raw_bytes)
+    return width, height
 
 
 def _check_content_length(request: Request, max_allowed_bytes: int) -> None:
@@ -490,8 +527,16 @@ def create_pairing_qr(
     camera_id, raw_token, ttl = store.issue_token(
         camera_id=payload.camera_id if payload else None,
     )
-    lan_ip, port = _resolve_lan_endpoint(request, payload)
-    pairing_url = f"https://{lan_ip}:{port}/pair?token={raw_token}"
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if (
+        (payload is None or not payload.lan_ip)
+        and origin.startswith("https://")
+        and not any(c in origin for c in (" ", "\t", "\r", "\n", "?", "#"))
+    ):
+        pairing_url = f"{origin}/?pair_token={raw_token}"
+    else:
+        lan_ip, port = _resolve_lan_endpoint(request, payload)
+        pairing_url = f"https://{lan_ip}:{port}/pair?token={raw_token}"
     return PairQRResponse(
         camera_id=camera_id,
         token=raw_token,
@@ -534,8 +579,10 @@ async def ingest_phone_frame(
     credentials: HTTPAuthorizationCredentials | None = Depends(_camera_bearer_scheme),
     x_camera_token: str | None = Header(default=None, alias="X-Camera-Token"),
     store: PairingTokenStore = Depends(get_pairing_store),
+    repo: InMemoryAegisRepository = Depends(get_repository),
+    ws_manager: DashboardWebSocketManager = Depends(get_ws_manager),
 ) -> PhoneFrameResponse:
-    """Decode and resize a phone JPEG frame strictly in RAM; enforce GPS consent."""
+    """Decode, resize, and run RAM-only person count on a phone JPEG frame; enforce GPS consent."""
     session_token = ""
     if credentials is not None and credentials.scheme.lower() == "bearer":
         session_token = credentials.credentials
@@ -557,17 +604,43 @@ async def ingest_phone_frame(
         ) from exc
 
     raw_bytes, lat, lon, gps_consent = await _extract_frame_and_gps(request)
-    width, height = _decode_and_resize_in_ram(raw_bytes)
+    width, height, person_count = _decode_resize_and_count_in_ram(raw_bytes)
 
     if not gps_consent:
         # Privacy-by-design: clear coordinates when camera/site GPS consent is false.
         lat = None
         lon = None
 
+    zone_id = "zone-unassigned"
+    try:
+        camera = repo.update_camera_health(
+            camera_id,
+            health_status="healthy",
+            is_active=True,
+        )
+        zone_id = camera.zone_id
+    except EntityNotFoundError:
+        pass
+
+    await ws_manager.emit(
+        "telemetry.count",
+        {
+            "camera_id": camera_id,
+            "zone_id": zone_id,
+            "count": person_count,
+            "fps": 2.0,
+            "source_type": "PHONE",
+            "lat": lat,
+            "lon": lon,
+            "is_simulated": False,
+        },
+    )
+
     return PhoneFrameResponse(
         camera_id=camera_id,
         width=width,
         height=height,
+        person_count=person_count,
         lat=lat,
         lon=lon,
         gps_consent=gps_consent,

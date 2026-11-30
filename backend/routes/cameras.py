@@ -45,6 +45,25 @@ class CameraHealthUpdateRequest(BaseModel):
     is_active: bool | None = None
 
 
+class WebcamTestRequest(BaseModel):
+    """Request payload for testing a local OpenCV USB/webcam device index."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    device_index: int = Field(default=0, ge=0, le=16)
+
+
+class WebcamTestResponse(BaseModel):
+    """Result of probing a local OpenCV USB/webcam device index."""
+
+    available: bool
+    device_index: int
+    width: int | None = None
+    height: int | None = None
+    deployment_mode: str
+    message: str
+
+
 class CameraListResponse(BaseModel):
     """List of registered cameras with redacted URIs."""
 
@@ -183,3 +202,59 @@ def delete_camera(
         resource_id=camera_id,
     )
     return {"status": "deleted", "camera_id": camera_id}
+
+
+@router.post("/test-webcam", response_model=WebcamTestResponse)
+def test_webcam_index(
+    payload: WebcamTestRequest,
+    current_user: UserClaims = Depends(require_roles(Role.admin, Role.supervisor)),
+) -> WebcamTestResponse:
+    """Probe a local OpenCV USB/webcam device index without persisting any frame."""
+    import os
+    import cv2
+    from backend.config import get_settings
+
+    _ = current_user
+    settings = get_settings()
+    if settings.deployment_mode == "cloud":
+        return WebcamTestResponse(
+            available=False,
+            device_index=payload.device_index,
+            deployment_mode=settings.deployment_mode,
+            message=(
+                "Cloud backend cannot access local USB webcams. Run Aegis directly on Windows "
+                "(outside Docker Desktop) or use the local Windows edge pipeline."
+            ),
+        )
+
+    backend_flag = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
+    cap = cv2.VideoCapture(payload.device_index, backend_flag)
+    if not cap.isOpened():
+        cap.release()
+        cap = cv2.VideoCapture(payload.device_index)
+    if not cap.isOpened():
+        cap.release()
+        return WebcamTestResponse(
+            available=False,
+            device_index=payload.device_index,
+            deployment_mode=settings.deployment_mode,
+            message=f"No webcam opened at device index {payload.device_index}.",
+        )
+    ok, frame = cap.read()
+    cap.release()
+    if not ok or frame is None or frame.size == 0:
+        return WebcamTestResponse(
+            available=False,
+            device_index=payload.device_index,
+            deployment_mode=settings.deployment_mode,
+            message=f"Device index {payload.device_index} opened but returned no frame.",
+        )
+    height, width = frame.shape[:2]
+    return WebcamTestResponse(
+        available=True,
+        device_index=payload.device_index,
+        width=int(width),
+        height=int(height),
+        deployment_mode=settings.deployment_mode,
+        message=f"Webcam index {payload.device_index} ready ({width}x{height}).",
+    )
