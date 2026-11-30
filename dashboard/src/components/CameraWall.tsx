@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import QRCode from 'qrcode';
 import {
   Camera as CameraIcon,
@@ -61,7 +61,124 @@ export function CameraWall({
     qrDataUrl: string;
   } | null>(null);
 
+  const [localCamId, setLocalCamId] = useState<string | null>(null);
+  const [localLiveCount, setLocalLiveCount] = useState<number>(0);
+  const [localStarting, setLocalStarting] = useState(false);
+  const [liveTick, setLiveTick] = useState(0);
+  const [failedLiveIds, setFailedLiveIds] = useState<Record<string, boolean>>({});
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const localTimerRef = useRef<number | null>(null);
+
   const visibleCameras = cameras.slice(0, layout);
+
+  useEffect(() => {
+    const hasConnected = cameras.some((c) => c.status === 'connected');
+    if (!hasConnected) return;
+    const id = window.setInterval(() => {
+      setLiveTick((t) => t + 1);
+      setFailedLiveIds({});
+    }, 650);
+    return () => window.clearInterval(id);
+  }, [cameras]);
+
+  useEffect(() => {
+    if (localCamId && localVideoRef.current && localStreamRef.current) {
+      if (localVideoRef.current.srcObject !== localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        void localVideoRef.current.play().catch(() => {});
+      }
+    }
+  }, [localCamId, cameras]);
+
+  const stopLocalWebcam = () => {
+    if (localTimerRef.current !== null) {
+      window.clearInterval(localTimerRef.current);
+      localTimerRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    setLocalCamId(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      stopLocalWebcam();
+    };
+  }, []);
+
+  const handleStartLocalWebcam = async () => {
+    if (localCamId) {
+      stopLocalWebcam();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setErrorMsg('Browser webcam access requires HTTPS or localhost.');
+      return;
+    }
+    setLocalStarting(true);
+    setErrorMsg(null);
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 } },
+        audio: false,
+      });
+      localStreamRef.current = media;
+
+      const existingUsb = cameras.find(
+        (c) => c.source_type === 'USB' && c.name === 'PC Webcam Live',
+      );
+      let targetCamId = existingUsb?.camera_id;
+      if (!targetCamId) {
+        const targetZoneId = zoneId.trim() || zones[0]?.zone_id || 'zone-unassigned';
+        const created = await apiClient.registerCamera({
+          name: 'PC Webcam Live',
+          source_type: 'USB',
+          zone_id: targetZoneId,
+          source_uri: 'usb://browser',
+          is_simulated: false,
+        });
+        targetCamId = created.camera_id;
+      }
+
+      const session = await apiClient.createWebcamSession(targetCamId);
+      setLocalCamId(targetCamId);
+
+      localTimerRef.current = window.setInterval(async () => {
+        const video = localVideoRef.current;
+        const canvas = localCanvasRef.current;
+        if (!video || !canvas || video.videoWidth === 0 || !targetCamId) return;
+
+        const targetW = Math.min(640, video.videoWidth);
+        const scale = targetW / video.videoWidth;
+        const targetH = Math.max(1, Math.round(video.videoHeight * scale));
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(video, 0, 0, targetW, targetH);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        try {
+          const res = await apiClient.uploadPhoneFrame(
+            targetCamId,
+            session.camera_token,
+            dataUrl,
+          );
+          setLocalLiveCount(res.person_count);
+        } catch {
+          // Keep streaming local preview even if a frame upload drops
+        }
+      }, 600);
+    } catch (err) {
+      stopLocalWebcam();
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to open PC webcam.');
+    } finally {
+      setLocalStarting(false);
+    }
+  };
 
   const handleTestWebcam = async () => {
     const idx = Math.max(0, Math.min(16, Number.parseInt(usbIndex, 10) || 0));
@@ -172,6 +289,22 @@ export function CameraWall({
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            className={`btn btn-sm ${localCamId ? 'btn-danger' : ''}`}
+            disabled={localStarting}
+            onClick={handleStartLocalWebcam}
+          >
+            <Video size={14} />
+            <span>
+              {localStarting
+                ? 'Starting Webcam…'
+                : localCamId
+                  ? 'Stop PC Webcam'
+                  : 'Use PC Webcam'}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -364,7 +497,57 @@ export function CameraWall({
                     </div>
                   </div>
 
-                  {/* Privacy-preserving telemetry viewport (never raw video) */}
+                  {/* Live RAM preview (when active) + telemetry viewport */}
+                  {(localCamId === cam.camera_id ||
+                    (cam.status === 'connected' && !failedLiveIds[cam.camera_id])) && (
+                    <div
+                      style={{
+                        position: 'relative',
+                        backgroundColor: '#05080D',
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: 'var(--radius-sm)',
+                        overflow: 'hidden',
+                        aspectRatio: '16 / 9',
+                      }}
+                    >
+                      {localCamId === cam.camera_id ? (
+                        <>
+                          <video
+                            ref={localVideoRef}
+                            playsInline
+                            muted
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          />
+                          <canvas ref={localCanvasRef} style={{ display: 'none' }} />
+                        </>
+                      ) : (
+                        <img
+                          src={apiClient.getLiveFrameUrl(cam.camera_id, liveTick)}
+                          alt={`Live feed for ${cam.name}`}
+                          onError={() =>
+                            setFailedLiveIds((prev) => ({ ...prev, [cam.camera_id]: true }))
+                          }
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      )}
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: 6,
+                          left: 6,
+                          background: 'rgba(16, 185, 129, 0.9)',
+                          color: '#051B11',
+                          fontSize: 10,
+                          fontWeight: 700,
+                          padding: '2px 6px',
+                          borderRadius: 4,
+                        }}
+                      >
+                        LIVE
+                      </span>
+                    </div>
+                  )}
+
                   <div
                     style={{
                       backgroundColor: 'var(--bg-canvas)',
@@ -382,25 +565,25 @@ export function CameraWall({
                         Edge Count
                       </div>
                       <div className="mono" style={{ fontSize: 22, fontWeight: 700 }}>
-                        {cam.person_count ?? 0}
+                        {localCamId === cam.camera_id ? localLiveCount : (cam.person_count ?? 0)}
                       </div>
                     </div>
 
                     <div style={{ textAlign: 'right' }}>
                       <span
                         className={`badge ${
-                          cam.status === 'connected'
+                          localCamId === cam.camera_id || cam.status === 'connected'
                             ? 'badge-normal'
                             : cam.status === 'reconnecting'
                               ? 'badge-warning'
                               : 'badge-critical'
                         }`}
                       >
-                        {cam.status === 'disconnected' && <WifiOff size={11} />}
-                        {cam.status}
+                        {localCamId !== cam.camera_id && cam.status === 'disconnected' && <WifiOff size={11} />}
+                        {localCamId === cam.camera_id ? 'connected' : cam.status}
                       </span>
                       <div className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }}>
-                        {(cam.fps ?? 0).toFixed(1)} FPS
+                        {(localCamId === cam.camera_id ? 2.0 : (cam.fps ?? 0)).toFixed(1)} FPS
                       </div>
                     </div>
                   </div>

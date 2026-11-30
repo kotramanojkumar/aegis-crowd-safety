@@ -15,11 +15,11 @@ from typing import Any
 
 import cv2
 import numpy as np
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.auth import require_roles
+from backend.auth import decode_access_token, require_roles
 from backend.config import get_settings
 from backend.contracts import Role, UserClaims
 from backend.database import EntityNotFoundError, InMemoryAegisRepository, get_repository
@@ -327,6 +327,8 @@ def _parse_optional_float(value: Any, name: str, low: float, high: float) -> flo
 
 _HOG_DETECTOR: cv2.HOGDescriptor | None = None
 _HOG_LOCK = threading.Lock()
+_LATEST_RAM_FRAMES: dict[str, bytes] = {}
+_FRAME_LOCK = threading.Lock()
 
 
 def _get_hog_detector() -> cv2.HOGDescriptor:
@@ -605,6 +607,8 @@ async def ingest_phone_frame(
 
     raw_bytes, lat, lon, gps_consent = await _extract_frame_and_gps(request)
     width, height, person_count = _decode_resize_and_count_in_ram(raw_bytes)
+    with _FRAME_LOCK:
+        _LATEST_RAM_FRAMES[camera_id] = raw_bytes
 
     if not gps_consent:
         # Privacy-by-design: clear coordinates when camera/site GPS consent is false.
@@ -646,4 +650,45 @@ async def ingest_phone_frame(
         gps_consent=gps_consent,
         gps_scope_note=GPS_SCOPE_NOTE,
         persisted=False,
+    )
+
+
+@router.post("/api/v1/cameras/{camera_id}/webcam-session", response_model=PairRedeemResponse)
+def create_webcam_session(
+    camera_id: str,
+    current_user: UserClaims = Depends(require_roles(Role.admin, Role.supervisor)),
+    store: PairingTokenStore = Depends(get_pairing_store),
+) -> PairRedeemResponse:
+    """Issue a direct RAM camera session token for an operator streaming a local/browser webcam."""
+    _ = current_user
+    _, raw_token, _ = store.issue_token(camera_id=camera_id)
+    redeemed_cam_id, camera_token, session_ttl = store.redeem(raw_token)
+    return PairRedeemResponse(
+        camera_id=redeemed_cam_id,
+        upload_endpoint=f"/api/v1/cameras/{redeemed_cam_id}/phone-frame",
+        camera_token=camera_token,
+        expires_in_seconds=session_ttl,
+    )
+
+
+@router.get("/api/v1/cameras/{camera_id}/live.jpg")
+def get_live_ram_frame(
+    camera_id: str,
+    token: str | None = None,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_camera_bearer_scheme),
+) -> Response:
+    """Return the latest in-RAM JPEG frame for live operator preview (never persisted)."""
+    raw_jwt = credentials.credentials if credentials and credentials.scheme.lower() == "bearer" else token
+    if not raw_jwt:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+    decode_access_token(raw_jwt)
+
+    with _FRAME_LOCK:
+        frame_bytes = _LATEST_RAM_FRAMES.get(camera_id)
+    if not frame_bytes:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No live frame in RAM yet.")
+    return Response(
+        content=frame_bytes,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
     )

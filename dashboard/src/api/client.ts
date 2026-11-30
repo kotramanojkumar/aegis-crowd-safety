@@ -248,6 +248,25 @@ export class AegisApiClient {
     });
   }
 
+  async createWebcamSession(cameraId: string): Promise<{
+    camera_id: string;
+    upload_endpoint: string;
+    camera_token: string;
+    token_type: string;
+    expires_in_seconds: number;
+  }> {
+    return this.request(`/api/v1/cameras/${encodeURIComponent(cameraId)}/webcam-session`, {
+      method: 'POST',
+    });
+  }
+
+  getLiveFrameUrl(cameraId: string, bust?: number): string {
+    const tokenParam = this.token ? `token=${encodeURIComponent(this.token)}` : '';
+    const bustParam = bust !== undefined ? `t=${bust}` : '';
+    const qs = [tokenParam, bustParam].filter(Boolean).join('&');
+    return `${this.baseUrl}/api/v1/cameras/${encodeURIComponent(cameraId)}/live.jpg${qs ? `?${qs}` : ''}`;
+  }
+
   async uploadPhoneFrame(
     cameraId: string,
     cameraToken: string,
