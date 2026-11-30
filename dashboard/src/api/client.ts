@@ -166,27 +166,29 @@ export class AegisApiClient {
     });
   }
 
+  private normalizeCamera(c: Record<string, unknown>): Camera {
+    const hs = String(c.health_status ?? '').toUpperCase();
+    const mappedStatus: Camera['status'] =
+      (c.status as Camera['status']) ??
+      (hs === 'OK' || hs === 'HEALTHY'
+        ? 'connected'
+        : hs === 'RECONNECTING' || hs === 'DEGRADED'
+          ? 'reconnecting'
+          : 'disconnected');
+    return {
+      ...(c as unknown as Camera),
+      camera_id: String(c.camera_id ?? c.id ?? ''),
+      status: mappedStatus,
+      fps: Number(c.fps ?? 0),
+      person_count: Number(c.person_count ?? 0),
+    };
+  }
+
   // Cameras
   async listCameras(): Promise<Camera[]> {
     const res = await this.request<Record<string, unknown>[] | { cameras: Record<string, unknown>[] }>('/api/v1/cameras');
     const rawList = Array.isArray(res) ? res : res.cameras ?? [];
-    return rawList.map((c) => {
-      const hs = String(c.health_status ?? '').toUpperCase();
-      const mappedStatus: Camera['status'] =
-        (c.status as Camera['status']) ??
-        (hs === 'OK' || hs === 'HEALTHY'
-          ? 'connected'
-          : hs === 'RECONNECTING' || hs === 'DEGRADED'
-            ? 'reconnecting'
-            : 'disconnected');
-      return {
-        ...(c as unknown as Camera),
-        camera_id: String(c.camera_id ?? c.id ?? ''),
-        status: mappedStatus,
-        fps: Number(c.fps ?? 0),
-        person_count: Number(c.person_count ?? 0),
-      };
-    });
+    return rawList.map((c) => this.normalizeCamera(c));
   }
 
   async registerCamera(payload: CameraRegisterRequest & { code?: string; lat?: number; lon?: number }): Promise<Camera> {
@@ -200,10 +202,11 @@ export class AegisApiClient {
       source_uri: payload.source_uri || (payload.source_type === 'USB' ? 'usb://0' : `${payload.source_type.toLowerCase()}://live`),
       is_simulated: payload.is_simulated ?? payload.source_type === 'SIMULATED',
     };
-    return this.request<Camera>('/api/v1/cameras', {
+    const created = await this.request<Record<string, unknown>>('/api/v1/cameras', {
       method: 'POST',
       body: JSON.stringify(body),
     });
+    return this.normalizeCamera(created);
   }
 
   async testWebcam(deviceIndex: number): Promise<{

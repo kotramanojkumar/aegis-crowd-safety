@@ -570,6 +570,7 @@ export function App() {
                 onRegisterCamera={handleRegisterCamera}
                 onRemoveCamera={handleRemoveCamera}
                 onReconnectCamera={handleReconnectCamera}
+                onRefresh={fetchAll}
               />
             </div>
 
@@ -599,6 +600,7 @@ export function App() {
             onRegisterCamera={handleRegisterCamera}
             onRemoveCamera={handleRemoveCamera}
             onReconnectCamera={handleReconnectCamera}
+            onRefresh={fetchAll}
           />
         )}
 

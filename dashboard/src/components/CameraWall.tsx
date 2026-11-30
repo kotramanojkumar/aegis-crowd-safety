@@ -27,6 +27,7 @@ export interface CameraWallProps {
   onRegisterCamera: (payload: CameraRegisterRequest) => Promise<void>;
   onRemoveCamera: (cameraId: string) => Promise<void>;
   onReconnectCamera: (cameraId: string) => Promise<void>;
+  onRefresh?: () => Promise<void>;
 }
 
 type GridLayout = 1 | 4 | 9 | 16;
@@ -37,6 +38,7 @@ export function CameraWall({
   onRegisterCamera,
   onRemoveCamera,
   onReconnectCamera,
+  onRefresh,
 }: CameraWallProps) {
   const [layout, setLayout] = useState<GridLayout>(4);
   const [showForm, setShowForm] = useState(false);
@@ -71,17 +73,32 @@ export function CameraWall({
   const localStreamRef = useRef<MediaStream | null>(null);
   const localTimerRef = useRef<number | null>(null);
 
-  const visibleCameras = cameras.slice(0, layout);
+  const orderedCameras = localCamId
+    ? [
+        ...cameras.filter((c) => c.camera_id === localCamId),
+        ...cameras.filter((c) => c.camera_id !== localCamId),
+      ]
+    : cameras;
+  const visibleCameras = orderedCameras.slice(0, layout);
 
   useEffect(() => {
-    const hasConnected = cameras.some((c) => c.status === 'connected');
-    if (!hasConnected) return;
+    const hasConnectedLive = cameras.some(
+      (c) =>
+        c.status === 'connected' &&
+        (c.source_type === 'PHONE' || c.source_type === 'USB') &&
+        c.camera_id !== localCamId,
+    );
+    if (!hasConnectedLive) return;
+    let tickCount = 0;
     const id = window.setInterval(() => {
+      tickCount += 1;
       setLiveTick((t) => t + 1);
-      setFailedLiveIds({});
+      if (tickCount % 8 === 0) {
+        setFailedLiveIds({});
+      }
     }, 650);
     return () => window.clearInterval(id);
-  }, [cameras]);
+  }, [cameras, localCamId]);
 
   useEffect(() => {
     if (localCamId && localVideoRef.current && localStreamRef.current) {
@@ -142,6 +159,7 @@ export function CameraWall({
           is_simulated: false,
         });
         targetCamId = created.camera_id;
+        await onRefresh?.();
       }
 
       const session = await apiClient.createWebcamSession(targetCamId);
@@ -213,6 +231,7 @@ export function CameraWall({
         source_uri: 'phone://qr-pending',
         is_simulated: false,
       });
+      await onRefresh?.();
       const qrRes = await apiClient.createPairingQr({ camera_id: cam.camera_id });
       const qrDataUrl = await QRCode.toDataURL(qrRes.pairing_url, {
         width: 240,

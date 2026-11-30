@@ -690,5 +690,8 @@ def get_live_ram_frame(
     return Response(
         content=frame_bytes,
         media_type="image/jpeg",
-        headers={"Cache-Control": "no-store"},
+        headers={
+            "Cache-Control": "no-store",
+            "Cross-Origin-Resource-Policy": "cross-origin",
+        },
     )
