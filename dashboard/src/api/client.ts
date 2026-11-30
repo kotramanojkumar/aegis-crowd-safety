@@ -1,0 +1,213 @@
+import type {
+  AnalyticsSummary,
+  Camera,
+  CameraRegisterRequest,
+  Incident,
+  LoginRequest,
+  Responder,
+  TelemetryCountEvent,
+  TokenResponse,
+  UserClaims,
+  Zone,
+} from '../contracts/types';
+
+const metaEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+
+export const API_BASE_URL: string =
+  metaEnv?.VITE_API_BASE_URL?.replace(/\/+$/, '') || 'http://localhost:8000';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: string;
+
+  constructor(status: number, detail: string) {
+    super(`API ${status}: ${detail}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export class AegisApiClient {
+  private token: string | null;
+  private readonly baseUrl: string;
+
+  constructor(token: string | null = null, baseUrl: string = API_BASE_URL) {
+    this.token = token;
+    this.baseUrl = baseUrl;
+  }
+
+  setToken(token: string | null): void {
+    this.token = token;
+  }
+
+  getToken(): string | null {
+    return this.token;
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    if (!headers.has('Content-Type') && init.body) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (this.token) {
+      headers.set('Authorization', `Bearer ${this.token}`);
+    }
+
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      headers,
+    });
+
+    if (!response.ok) {
+      let detail = response.statusText || 'Request failed';
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (body && typeof body.detail === 'string') {
+          detail = body.detail;
+        }
+      } catch {
+        // Keep statusText if response is not JSON
+      }
+      throw new ApiError(response.status, detail);
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    return (await response.json()) as T;
+  }
+
+  // Auth
+  async login(payload: LoginRequest): Promise<TokenResponse> {
+    const res = await this.request<TokenResponse>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    this.token = res.access_token;
+    return res;
+  }
+
+  async getMe(): Promise<UserClaims> {
+    return this.request<UserClaims>('/api/v1/auth/me');
+  }
+
+  // Zones
+  async listZones(): Promise<Zone[]> {
+    const res = await this.request<Record<string, unknown>[] | { zones: Record<string, unknown>[] }>('/api/v1/zones');
+    const rawList = Array.isArray(res) ? res : res.zones ?? [];
+    return rawList.map((z) => ({
+      ...(z as unknown as Zone),
+      zone_id: String(z.zone_id ?? z.id ?? ''),
+      current_occupancy: Number(z.current_occupancy ?? z.current_count ?? 0),
+      density_p_m2: Number(z.density_p_m2 ?? 0),
+      capacity: Number(z.capacity ?? 0),
+      alert_level: (z.alert_level as Zone['alert_level']) ?? 'normal',
+      polygon: (z.polygon ?? z.polygon_geojson) as Zone['polygon'],
+    }));
+  }
+
+  async seedGhatScenario(): Promise<{
+    status?: string;
+    zones?: Zone[];
+    cameras?: Camera[];
+    responders?: Responder[];
+    incidents?: Incident[];
+  }> {
+    return this.request('/api/v1/zones/seed-ghat', { method: 'POST' });
+  }
+
+  // Cameras
+  async listCameras(): Promise<Camera[]> {
+    const res = await this.request<Record<string, unknown>[] | { cameras: Record<string, unknown>[] }>('/api/v1/cameras');
+    const rawList = Array.isArray(res) ? res : res.cameras ?? [];
+    return rawList.map((c) => {
+      const hs = String(c.health_status ?? '').toUpperCase();
+      const mappedStatus: Camera['status'] =
+        (c.status as Camera['status']) ??
+        (hs === 'OK' ? 'connected' : hs === 'RECONNECTING' ? 'reconnecting' : 'disconnected');
+      return {
+        ...(c as unknown as Camera),
+        camera_id: String(c.camera_id ?? c.id ?? ''),
+        status: mappedStatus,
+        fps: Number(c.fps ?? 0),
+        person_count: Number(c.person_count ?? 0),
+      };
+    });
+  }
+
+  async registerCamera(payload: CameraRegisterRequest): Promise<Camera> {
+    return this.request<Camera>('/api/v1/cameras', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async removeCamera(cameraId: string): Promise<void> {
+    await this.request<void>(`/api/v1/cameras/${encodeURIComponent(cameraId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async reconnectCamera(cameraId: string): Promise<Camera> {
+    return this.request<Camera>(
+      `/api/v1/cameras/${encodeURIComponent(cameraId)}/reconnect`,
+      { method: 'POST' },
+    );
+  }
+
+  // Incidents (FSM transitions)
+  async listIncidents(): Promise<Incident[]> {
+    const res = await this.request<Incident[] | { incidents: Incident[] }>(
+      '/api/v1/incidents',
+    );
+    return Array.isArray(res) ? res : res.incidents;
+  }
+
+  async acknowledgeIncident(incidentId: string): Promise<Incident> {
+    return this.request<Incident>(
+      `/api/v1/incidents/${encodeURIComponent(incidentId)}/acknowledge`,
+      { method: 'POST' },
+    );
+  }
+
+  async assignIncident(incidentId: string, responderId: string): Promise<Incident> {
+    return this.request<Incident>(
+      `/api/v1/incidents/${encodeURIComponent(incidentId)}/assign`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ responder_id: responderId }),
+      },
+    );
+  }
+
+  async resolveIncident(incidentId: string): Promise<Incident> {
+    return this.request<Incident>(
+      `/api/v1/incidents/${encodeURIComponent(incidentId)}/resolve`,
+      { method: 'POST' },
+    );
+  }
+
+  // Responders
+  async listResponders(): Promise<Responder[]> {
+    const res = await this.request<Responder[] | { responders: Responder[] }>(
+      '/api/v1/responders',
+    );
+    return Array.isArray(res) ? res : res.responders;
+  }
+
+  // Telemetry & Analytics
+  async getLatestTelemetry(): Promise<{
+    zones: Record<string, TelemetryCountEvent>;
+    count: number;
+  }> {
+    return this.request('/api/v1/telemetry/latest');
+  }
+
+  async getAnalyticsSummary(): Promise<AnalyticsSummary> {
+    return this.request<AnalyticsSummary>('/api/v1/analytics/summary');
+  }
+}
+
+export const apiClient = new AegisApiClient();

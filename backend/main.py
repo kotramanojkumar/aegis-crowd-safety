@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass
 
 from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 
 from backend.auth import (
     create_access_token,
@@ -17,12 +18,20 @@ from backend.auth import (
 from backend.config import get_settings
 from backend.contracts import LoginRequest, Role, TokenResponse, UserClaims
 from backend.pairing import router as pairing_router
+from backend.routes import (
+    analytics_router,
+    cameras_router,
+    incidents_router,
+    responders_router,
+    zones_router,
+)
 from backend.telemetry_ingest import router as telemetry_router
+from backend.ws import router as ws_router
 
 
 @dataclass(frozen=True)
 class UserRecord:
-    """In-memory user record used in Phase 1 before DB repository wiring."""
+    """In-memory user record for authentication and RBAC."""
 
     user_id: str
     username: str
@@ -32,6 +41,44 @@ class UserRecord:
 
 _USER_STORE: dict[str, UserRecord] = {}
 
+_DEV_SEED_USERS: tuple[tuple[str, str, Role, str, str], ...] = (
+    (
+        "00000000-0000-0000-0000-000000000001",
+        "admin",
+        Role.admin,
+        "AEGIS_DEV_ADMIN_PASSWORD",
+        "dev-admin-pass",
+    ),
+    (
+        "00000000-0000-0000-0000-000000000002",
+        "supervisor",
+        Role.supervisor,
+        "AEGIS_DEV_SUPERVISOR_PASSWORD",
+        "dev-supervisor-pass",
+    ),
+    (
+        "00000000-0000-0000-0000-000000000003",
+        "security",
+        Role.security,
+        "AEGIS_DEV_SECURITY_PASSWORD",
+        "dev-security-pass",
+    ),
+    (
+        "00000000-0000-0000-0000-000000000004",
+        "medical",
+        Role.medical,
+        "AEGIS_DEV_MEDICAL_PASSWORD",
+        "dev-medical-pass",
+    ),
+    (
+        "00000000-0000-0000-0000-000000000005",
+        "volunteer",
+        Role.volunteer,
+        "AEGIS_DEV_VOLUNTEER_PASSWORD",
+        "dev-volunteer-pass",
+    ),
+)
+
 
 def register_user(
     *,
@@ -40,7 +87,7 @@ def register_user(
     password: str,
     role: Role,
 ) -> UserRecord:
-    """Register or update a user in the Phase 1 in-memory store."""
+    """Register or update a user in the in-memory store."""
     record = UserRecord(
         user_id=user_id,
         username=username,
@@ -52,23 +99,43 @@ def register_user(
 
 
 def _ensure_dev_seed_users() -> None:
-    """Seed dev-only users when not running in production."""
+    """Seed dev-only users for all 5 roles when not running in production."""
     settings = get_settings()
     if settings.environment.lower() == "production":
         return
-    if "admin" not in _USER_STORE:
-        dev_admin_pw = os.getenv("AEGIS_DEV_ADMIN_PASSWORD", "dev-admin-pass")
-        register_user(
-            user_id="00000000-0000-0000-0000-000000000001",
-            username="admin",
-            password=dev_admin_pw,
-            role=Role.admin,
-        )
+    for user_id, username, role, env_var, default_pw in _DEV_SEED_USERS:
+        if username not in _USER_STORE:
+            register_user(
+                user_id=user_id,
+                username=username,
+                password=os.getenv(env_var, default_pw),
+                role=role,
+            )
 
 
-app = FastAPI(title="Aegis Crowd Safety API", version="0.1.0")
+app = FastAPI(title="Aegis Crowd Safety API", version="0.3.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:5174",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 app.include_router(pairing_router)
 app.include_router(telemetry_router)
+app.include_router(zones_router)
+app.include_router(cameras_router)
+app.include_router(incidents_router)
+app.include_router(responders_router)
+app.include_router(analytics_router)
+app.include_router(ws_router)
 
 
 @app.get("/health")
