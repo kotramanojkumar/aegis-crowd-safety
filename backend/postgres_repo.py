@@ -6,10 +6,12 @@ Never silently falls back to in-memory storage when PostgreSQL is configured.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import threading
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterator
 
 from backend.contracts import (
     IncidentStatus,
@@ -83,17 +85,32 @@ class PostgresPostGISRepository:
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
         self._psycopg = _import_psycopg()
+        self._lock = threading.RLock()
+        self._conn: Any = None
 
-    def _connect(self) -> Any:
-        try:
-            return self._psycopg.connect(self._dsn)
-        except Exception as exc:
-            raise RuntimeError(f"Unable to connect to PostgreSQL+PostGIS: {exc}") from exc
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[Any]:
+        with self._lock:
+            try:
+                if self._conn is None or self._conn.closed:
+                    self._conn = self._psycopg.connect(self._dsn)
+            except Exception as exc:
+                self._conn = None
+                raise RuntimeError(f"Unable to connect to PostgreSQL+PostGIS: {exc}") from exc
+            try:
+                yield self._conn
+            except Exception:
+                try:
+                    if self._conn is not None and not self._conn.closed:
+                        self._conn.rollback()
+                except Exception:
+                    self._conn = None
+                raise
 
     def clear(self) -> None:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                "TRUNCATE TABLE count_history, responder_availability, notification_state, "
+                "TRUNCATE TABLE counts, responder_availability, notification_state, "
                 "incidents, camera_sources, cameras, responders, zones RESTART IDENTITY CASCADE"
             )
             conn.commit()
@@ -667,29 +684,38 @@ class PostgresPostGISRepository:
         resource_id: str | None = None,
         details: dict[str, Any] | None = None,
     ) -> AuditLogRecord:
+        det = dict(details or {})
+        actor_uuid: str | None = None
+        if actor_id:
+            try:
+                actor_uuid = str(uuid.UUID(actor_id))
+            except ValueError:
+                det.setdefault("actor_id_raw", actor_id)
+                actor_uuid = None
+
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO audit_logs (actor_id, actor_role, action, resource_type, resource_id, details) "
-                "VALUES (%s, %s, %s, %s, %s, %s::jsonb) RETURNING id, created_at",
-                (actor_id, actor_role, action, resource_type, resource_id, json.dumps(details or {})),
+                "VALUES (%s::uuid, %s, %s, %s, %s, %s::jsonb) RETURNING id, created_at",
+                (actor_uuid, actor_role, action, resource_type, resource_id, json.dumps(det)),
             )
             row = cur.fetchone()
             conn.commit()
         return AuditLogRecord(
             id=int(row[0]),
-            actor_id=actor_id,
+            actor_id=actor_uuid,
             actor_role=actor_role,
             action=action,
             resource_type=resource_type,
             resource_id=resource_id,
-            details=dict(details or {}),
+            details=det,
             created_at=row[1],
         )
 
     def list_audit_logs(self, limit: int = 100) -> list[AuditLogRecord]:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                "SELECT id, actor_id, actor_role, action, resource_type, resource_id, details, created_at "
+                "SELECT id, actor_id::text, actor_role, action, resource_type, resource_id, details, created_at "
                 "FROM audit_logs ORDER BY id DESC LIMIT %s",
                 (limit,),
             )
@@ -697,7 +723,7 @@ class PostgresPostGISRepository:
         logs = [
             AuditLogRecord(
                 id=int(r[0]),
-                actor_id=r[1],
+                actor_id=str(r[1]) if r[1] is not None else None,
                 actor_role=r[2],
                 action=r[3],
                 resource_type=r[4],
