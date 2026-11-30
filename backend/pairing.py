@@ -1,0 +1,484 @@
+"""Phone camera QR pairing and RAM-only frame ingestion for Aegis Crowd Safety."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import os
+import secrets
+import threading
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import cv2
+import numpy as np
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, Field
+
+from backend.auth import require_roles
+from backend.contracts import Role, UserClaims
+
+DEFAULT_PAIRING_TTL_SECONDS = 300
+DEFAULT_CAMERA_SESSION_TTL_SECONDS = 3600
+MAX_FRAME_WIDTH_PX = 640
+MAX_FRAME_BYTES = 10 * 1024 * 1024  # 10 MiB RAM cap
+GPS_SCOPE_NOTE = "GPS is camera/site location only; never individual tracking."
+
+_camera_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+class PairingTokenInvalidError(ValueError):
+    """Raised when a pairing token is unknown or malformed."""
+
+
+class PairingTokenReplayError(ValueError):
+    """Raised when a one-use pairing token has already been redeemed."""
+
+
+class PairingTokenExpiredError(ValueError):
+    """Raised when a pairing token has exceeded its TTL."""
+
+
+class CameraSessionError(ValueError):
+    """Raised when a camera session bearer token is missing, invalid, or expired."""
+
+
+class CameraSessionForbiddenError(ValueError):
+    """Raised when a camera session token does not match the target camera_id."""
+
+
+def _sha256_hex(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def _utc_now(now: datetime | None = None) -> datetime:
+    if now is None:
+        return datetime.now(timezone.utc)
+    return now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now.astimezone(timezone.utc)
+
+
+@dataclass
+class _PairingRecord:
+    """In-memory pairing token metadata; only the SHA-256 hash is stored."""
+
+    token_hash: str
+    camera_id: str
+    created_at: datetime
+    expires_at: datetime
+    used: bool = False
+    redeemed_at: datetime | None = None
+
+
+@dataclass
+class _CameraSessionRecord:
+    """In-memory redeemed camera session; only the SHA-256 hash is stored."""
+
+    session_hash: str
+    camera_id: str
+    created_at: datetime
+    expires_at: datetime
+
+
+class PairingTokenStore:
+    """Thread-safe, in-memory store for one-use QR pairing tokens and camera sessions."""
+
+    def __init__(
+        self,
+        *,
+        ttl_seconds: int = DEFAULT_PAIRING_TTL_SECONDS,
+        session_ttl_seconds: int = DEFAULT_CAMERA_SESSION_TTL_SECONDS,
+    ) -> None:
+        if ttl_seconds <= 0:
+            raise ValueError("ttl_seconds must be positive.")
+        if session_ttl_seconds <= 0:
+            raise ValueError("session_ttl_seconds must be positive.")
+        self.ttl_seconds = ttl_seconds
+        self.session_ttl_seconds = session_ttl_seconds
+        self._lock = threading.Lock()
+        self._tokens: dict[str, _PairingRecord] = {}
+        self._sessions: dict[str, _CameraSessionRecord] = {}
+
+    def issue_token(
+        self,
+        *,
+        camera_id: str | None = None,
+        now: datetime | None = None,
+    ) -> tuple[str, str, int]:
+        """Generate a 256-bit random pairing token and store only its SHA-256 hash."""
+        ref_now = _utc_now(now)
+        cam_id = camera_id.strip() if camera_id and camera_id.strip() else f"cam-{uuid.uuid4().hex[:12]}"
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = _sha256_hex(raw_token)
+        record = _PairingRecord(
+            token_hash=token_hash,
+            camera_id=cam_id,
+            created_at=ref_now,
+            expires_at=ref_now + timedelta(seconds=self.ttl_seconds),
+        )
+        with self._lock:
+            self._tokens[token_hash] = record
+        return cam_id, raw_token, self.ttl_seconds
+
+    def redeem(
+        self,
+        raw_token: str,
+        *,
+        now: datetime | None = None,
+    ) -> tuple[str, str, int]:
+        """Atomically validate and consume a one-use pairing token, issuing a camera session."""
+        if not raw_token:
+            raise PairingTokenInvalidError("Pairing token is required.")
+        ref_now = _utc_now(now)
+        token_hash = _sha256_hex(raw_token)
+
+        with self._lock:
+            record = self._tokens.get(token_hash)
+            if record is None:
+                raise PairingTokenInvalidError("Unknown pairing token.")
+            if record.used:
+                raise PairingTokenReplayError("Pairing token has already been redeemed.")
+            if ref_now >= record.expires_at:
+                raise PairingTokenExpiredError("Pairing token has expired.")
+
+            record.used = True
+            record.redeemed_at = ref_now
+
+            camera_token = secrets.token_urlsafe(32)
+            session_hash = _sha256_hex(camera_token)
+            self._sessions[session_hash] = _CameraSessionRecord(
+                session_hash=session_hash,
+                camera_id=record.camera_id,
+                created_at=ref_now,
+                expires_at=ref_now + timedelta(seconds=self.session_ttl_seconds),
+            )
+            return record.camera_id, camera_token, self.session_ttl_seconds
+
+    def verify_camera_session(
+        self,
+        raw_session_token: str,
+        camera_id: str,
+        *,
+        now: datetime | None = None,
+    ) -> None:
+        """Validate a redeemed camera session token against the target camera_id."""
+        if not raw_session_token:
+            raise CameraSessionError("Missing camera session token.")
+        ref_now = _utc_now(now)
+        session_hash = _sha256_hex(raw_session_token)
+
+        with self._lock:
+            session = self._sessions.get(session_hash)
+            if session is None:
+                raise CameraSessionError("Invalid camera session token.")
+            if ref_now >= session.expires_at:
+                raise CameraSessionError("Camera session token has expired.")
+            if session.camera_id != camera_id:
+                raise CameraSessionForbiddenError(
+                    "Camera session token is not authorized for this camera_id."
+                )
+
+    def clear(self) -> None:
+        """Clear all stored pairing tokens and camera sessions (for testing)."""
+        with self._lock:
+            self._tokens.clear()
+            self._sessions.clear()
+
+
+_DEFAULT_STORE = PairingTokenStore()
+
+
+def get_pairing_store() -> PairingTokenStore:
+    """Return the process-wide Phase 2 PairingTokenStore."""
+    return _DEFAULT_STORE
+
+
+class PairQRRequest(BaseModel):
+    """Optional parameters for generating a phone-camera pairing QR token."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    camera_id: str | None = Field(default=None, min_length=1)
+    lan_ip: str | None = Field(default=None, min_length=1)
+    port: int | None = Field(default=None, ge=1, le=65535)
+
+
+class PairQRResponse(BaseModel):
+    """QR pairing token response returned to an authorized operator."""
+
+    camera_id: str
+    token: str
+    expires_in_seconds: int
+    pairing_url: str
+
+
+class PairRedeemResponse(BaseModel):
+    """One-use pairing redemption response containing upload endpoint and camera bearer."""
+
+    camera_id: str
+    upload_endpoint: str
+    camera_token: str
+    token_type: str = "bearer"
+    expires_in_seconds: int
+
+
+class PhoneFrameResponse(BaseModel):
+    """Metadata summary for a RAM-processed phone JPEG frame (never persisted)."""
+
+    status: str = "accepted"
+    camera_id: str
+    width: int
+    height: int
+    lat: float | None = None
+    lon: float | None = None
+    gps_consent: bool
+    gps_scope_note: str = GPS_SCOPE_NOTE
+    persisted: bool = False
+
+
+def _resolve_lan_endpoint(
+    request: Request,
+    payload: PairQRRequest | None,
+) -> tuple[str, int]:
+    lan_ip = (
+        payload.lan_ip
+        if payload and payload.lan_ip
+        else os.getenv("AEGIS_LAN_IP", request.url.hostname or "127.0.0.1")
+    )
+    if payload and payload.port is not None:
+        port = payload.port
+    else:
+        env_port = os.getenv("AEGIS_PORT")
+        port = int(env_port) if env_port else (request.url.port or 8000)
+    return lan_ip, port
+
+
+def _parse_bool(value: Any, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"1", "true", "yes", "on"}:
+            return True
+        if normalized in {"0", "false", "no", "off", ""}:
+            return False
+    return bool(value)
+
+
+def _parse_optional_float(value: Any, name: str, low: float, high: float) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid {name} coordinate.",
+        ) from exc
+    if not (low <= parsed <= high):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"{name} must be between {low} and {high}.",
+        )
+    return parsed
+
+
+def _decode_and_resize_in_ram(raw_bytes: bytes) -> tuple[int, int]:
+    """Decode JPEG bytes strictly in RAM via OpenCV and downscale width to <= 640px."""
+    if not raw_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Empty image payload.",
+        )
+    if len(raw_bytes) > MAX_FRAME_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Frame exceeds maximum allowed size.",
+        )
+
+    buf = np.frombuffer(raw_bytes, dtype=np.uint8)
+    frame = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+    if frame is None or frame.size == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid JPEG frame bytes.",
+        )
+
+    height, width = frame.shape[:2]
+    if width > MAX_FRAME_WIDTH_PX:
+        scale = MAX_FRAME_WIDTH_PX / float(width)
+        new_height = max(1, int(round(height * scale)))
+        frame = cv2.resize(frame, (MAX_FRAME_WIDTH_PX, new_height), interpolation=cv2.INTER_AREA)
+        height, width = frame.shape[:2]
+
+    # Frame array stays strictly in RAM and is never written to disk or DB.
+    return int(width), int(height)
+
+
+async def _extract_frame_and_gps(
+    request: Request,
+) -> tuple[bytes, float | None, float | None, bool]:
+    """Extract frame bytes and GPS fields from JSON base64, multipart form, or raw JPEG."""
+    content_type = (request.headers.get("content-type") or "").lower()
+
+    if "application/json" in content_type:
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Malformed JSON body.",
+            ) from exc
+        if not isinstance(body, dict):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="JSON body must be an object.",
+            )
+        b64_payload = body.get("frame_b64") or body.get("image_b64") or body.get("frame")
+        if not isinstance(b64_payload, str) or not b64_payload.strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Base64 frame field (frame_b64/image_b64/frame) is required.",
+            )
+        # Strip optional data URL prefix such as "data:image/jpeg;base64,..."
+        if "," in b64_payload and b64_payload.lstrip().startswith("data:"):
+            b64_payload = b64_payload.split(",", 1)[1]
+        try:
+            raw_bytes = base64.b64decode(b64_payload, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid base64 frame encoding.",
+            ) from exc
+        gps_consent = _parse_bool(body.get("gps_consent"), default=False)
+        lat = _parse_optional_float(body.get("lat"), "lat", -90.0, 90.0)
+        lon = _parse_optional_float(body.get("lon"), "lon", -180.0, 180.0)
+        return raw_bytes, lat, lon, gps_consent
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        upload = form.get("file") or form.get("frame")
+        if upload is None or not hasattr(upload, "read"):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Multipart file field (file or frame) is required.",
+            )
+        raw_bytes = await upload.read()
+        gps_consent = _parse_bool(form.get("gps_consent"), default=False)
+        lat = _parse_optional_float(form.get("lat"), "lat", -90.0, 90.0)
+        lon = _parse_optional_float(form.get("lon"), "lon", -180.0, 180.0)
+        return raw_bytes, lat, lon, gps_consent
+
+    # Raw JPEG bytes (e.g., image/jpeg or application/octet-stream)
+    raw_bytes = await request.body()
+    qp = request.query_params
+    gps_consent = _parse_bool(qp.get("gps_consent"), default=False)
+    lat = _parse_optional_float(qp.get("lat"), "lat", -90.0, 90.0)
+    lon = _parse_optional_float(qp.get("lon"), "lon", -180.0, 180.0)
+    return raw_bytes, lat, lon, gps_consent
+
+
+router = APIRouter(tags=["pairing"])
+
+
+@router.post("/api/v1/cameras/pair-qr", response_model=PairQRResponse)
+def create_pairing_qr(
+    request: Request,
+    payload: PairQRRequest | None = None,
+    current_user: UserClaims = Depends(require_roles(Role.admin, Role.supervisor)),
+    store: PairingTokenStore = Depends(get_pairing_store),
+) -> PairQRResponse:
+    """Issue a one-use 256-bit QR pairing token (admin/supervisor only)."""
+    _ = current_user
+    camera_id, raw_token, ttl = store.issue_token(
+        camera_id=payload.camera_id if payload else None,
+    )
+    lan_ip, port = _resolve_lan_endpoint(request, payload)
+    pairing_url = f"https://{lan_ip}:{port}/pair?token={raw_token}"
+    return PairQRResponse(
+        camera_id=camera_id,
+        token=raw_token,
+        expires_in_seconds=ttl,
+        pairing_url=pairing_url,
+    )
+
+
+@router.post("/api/v1/cameras/pair/{token}/redeem", response_model=PairRedeemResponse)
+def redeem_pairing_token(
+    token: str,
+    store: PairingTokenStore = Depends(get_pairing_store),
+) -> PairRedeemResponse:
+    """Validate and atomically consume a one-use pairing token."""
+    try:
+        camera_id, camera_token, session_ttl = store.redeem(token)
+    except PairingTokenInvalidError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc),
+        ) from exc
+    except (PairingTokenReplayError, PairingTokenExpiredError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail=str(exc),
+        ) from exc
+
+    return PairRedeemResponse(
+        camera_id=camera_id,
+        upload_endpoint=f"/api/v1/cameras/{camera_id}/phone-frame",
+        camera_token=camera_token,
+        expires_in_seconds=session_ttl,
+    )
+
+
+@router.post("/api/v1/cameras/{camera_id}/phone-frame", response_model=PhoneFrameResponse)
+async def ingest_phone_frame(
+    camera_id: str,
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_camera_bearer_scheme),
+    x_camera_token: str | None = Header(default=None, alias="X-Camera-Token"),
+    store: PairingTokenStore = Depends(get_pairing_store),
+) -> PhoneFrameResponse:
+    """Decode and resize a phone JPEG frame strictly in RAM; enforce GPS consent."""
+    session_token = ""
+    if credentials is not None and credentials.scheme.lower() == "bearer":
+        session_token = credentials.credentials
+    elif x_camera_token:
+        session_token = x_camera_token
+
+    try:
+        store.verify_camera_session(session_token, camera_id)
+    except CameraSessionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc),
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    except CameraSessionForbiddenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+
+    raw_bytes, lat, lon, gps_consent = await _extract_frame_and_gps(request)
+    width, height = _decode_and_resize_in_ram(raw_bytes)
+
+    if not gps_consent:
+        # Privacy-by-design: clear coordinates when camera/site GPS consent is false.
+        lat = None
+        lon = None
+
+    return PhoneFrameResponse(
+        camera_id=camera_id,
+        width=width,
+        height=height,
+        lat=lat,
+        lon=lon,
+        gps_consent=gps_consent,
+        gps_scope_note=GPS_SCOPE_NOTE,
+        persisted=False,
+    )

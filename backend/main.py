@@ -16,6 +16,8 @@ from backend.auth import (
 )
 from backend.config import get_settings
 from backend.contracts import LoginRequest, Role, TokenResponse, UserClaims
+from backend.pairing import router as pairing_router
+from backend.telemetry_ingest import router as telemetry_router
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,8 @@ def _ensure_dev_seed_users() -> None:
 
 
 app = FastAPI(title="Aegis Crowd Safety API", version="0.1.0")
+app.include_router(pairing_router)
+app.include_router(telemetry_router)
 
 
 @app.get("/health")

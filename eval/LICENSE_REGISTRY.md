@@ -35,3 +35,11 @@ This registry tracks verified software licenses and dataset usage restrictions f
 | :--- | :--- | :--- |
 | **Ultralytics YOLO** (YOLOv5/v8/v11) | **AGPL-3.0** | Strong network copyleft incompatible with Aegis permissive licensing and commercial deployment requirements. Replaced by **YOLOX (Apache-2.0)**. |
 | **Redis** (7.4+) | **RSALv2 / SSPLv1** | Source-available restrictive licenses. Replaced by **Valkey 8 (BSD-3-Clause)**. |
+
+---
+
+## Verified Model Checkpoints
+
+| Checkpoint | Path | Release & URL | Licence | Size (bytes) | Locally Calculated SHA-256 | Notes |
+| :--- | :--- | :--- | :--- | :---: | :--- | :--- |
+| `yolox_nano.onnx` | `models/yolox_nano.onnx` | `Megvii-BaseDetection/YOLOX` tag `0.1.1rc0` (`https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx`) | **Apache-2.0** | `3,659,407` | `C789161ED43C8269FCD4E67C67EEEB4E80C622DA2EB296A20BC6007BD18A0B7D` | Pretrained on COCO 2017 (annotations CC BY 4.0, images Flickr ToU); no independent SHA-256 published on release page. |
