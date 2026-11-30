@@ -1,0 +1,19 @@
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Node
+node_modules/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# OS-generated
+.DS_Store
+Thumbs.db
+desktop.ini
