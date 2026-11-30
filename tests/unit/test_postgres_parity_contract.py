@@ -38,6 +38,8 @@ def test_production_never_falls_back_to_in_memory(monkeypatch: pytest.MonkeyPatc
     with pytest.raises(RuntimeError, match="persistent database"):
         get_repository()
 
-    monkeypatch.setenv("AEGIS_DATABASE_URL", "postgresql://user:pass@localhost:5432/aegis")
+    monkeypatch.setenv("AEGIS_DATABASE_URL", "postgresql://user:pass@127.0.0.1:1/aegis?connect_timeout=1")
+    repo = get_repository()
+    assert isinstance(repo, PostgresPostGISRepository)
     with pytest.raises(RuntimeError):
-        get_repository()
+        repo.list_zones()
