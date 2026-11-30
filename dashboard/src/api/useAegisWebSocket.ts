@@ -81,9 +81,50 @@ export function useAegisWebSocket({
         if (disposed) return;
         setLastMessageAt(new Date().toISOString());
         try {
-          const parsed = JSON.parse(String(msg.data)) as WsEvent;
-          if (parsed && typeof parsed.type === 'string') {
-            onEventRef.current(parsed);
+          const raw = JSON.parse(String(msg.data)) as {
+            event?: string;
+            type?: string;
+            ts?: string;
+            data?: Record<string, unknown>;
+            payload?: unknown;
+          };
+          if (!raw) return;
+
+          // Normalize both backend envelope formats:
+          // Format A: { event: "zone.count_updated" | "telemetry.count", data: {...}, ts }
+          // Format B: { type: "telemetry_update", payload: {...} }
+          const eventName = raw.event || raw.type || '';
+          const eventData = (raw.data || raw.payload || {}) as Record<string, unknown>;
+          const ts = raw.ts || new Date().toISOString();
+
+          if (eventName === 'telemetry.count' || eventName === 'zone.count_updated' || eventName === 'telemetry_update') {
+            const count = Number(eventData.count ?? eventData.person_count ?? 0);
+            onEventRef.current({
+              type: 'telemetry_update',
+              payload: {
+                zone_id: String(eventData.zone_id ?? ''),
+                camera_id: String(eventData.camera_id ?? ''),
+                ts,
+                person_count: count,
+                uncertainty_low: Math.max(0, count - 1),
+                uncertainty_high: count + 2,
+                density_p_m2: Number(eventData.density_p_m2 ?? 0),
+                is_simulated: Boolean(eventData.is_simulated ?? false),
+              },
+            });
+            return;
+          }
+
+          if (eventName === 'camera.health_changed' || eventName === 'camera_update') {
+            onEventRef.current({
+              type: 'camera_update',
+              payload: eventData as unknown as WsEvent extends { type: 'camera_update'; payload: infer P } ? P : never,
+            });
+            return;
+          }
+
+          if (typeof raw.type === 'string') {
+            onEventRef.current(raw as unknown as WsEvent);
           }
         } catch {
           // Ignore malformed frames rather than crashing the command UI

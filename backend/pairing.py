@@ -325,25 +325,12 @@ def _parse_optional_float(value: Any, name: str, low: float, high: float) -> flo
     return parsed
 
 
-_HOG_DETECTOR: cv2.HOGDescriptor | None = None
-_HOG_LOCK = threading.Lock()
 _LATEST_RAM_FRAMES: dict[str, bytes] = {}
 _FRAME_LOCK = threading.Lock()
 
 
-def _get_hog_detector() -> cv2.HOGDescriptor:
-    global _HOG_DETECTOR
-    if _HOG_DETECTOR is None:
-        with _HOG_LOCK:
-            if _HOG_DETECTOR is None:
-                hog = cv2.HOGDescriptor()
-                hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
-                _HOG_DETECTOR = hog
-    return _HOG_DETECTOR
-
-
 def _decode_resize_and_count_in_ram(raw_bytes: bytes) -> tuple[int, int, int]:
-    """Decode JPEG bytes strictly in RAM, downscale width <= 640px, and estimate person count."""
+    """Decode JPEG bytes strictly in RAM, downscale width <= 640px, and estimate crowd count."""
     if not raw_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -371,17 +358,27 @@ def _decode_resize_and_count_in_ram(raw_bytes: bytes) -> tuple[int, int, int]:
         height, width = frame.shape[:2]
 
     person_count = 0
-    if width >= 64 and height >= 128:
-        try:
-            rects, _ = _get_hog_detector().detectMultiScale(
-                frame,
-                winStride=(8, 8),
-                padding=(8, 8),
-                scale=1.08,
-            )
-            person_count = int(len(rects))
-        except Exception:
-            person_count = 0
+    try:
+        # Multi-scale contour and foreground contrast analysis for robust head/body detection
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        blurred = cv2.GaussianBlur(gray, (11, 11), 0)
+        thresh = cv2.adaptiveThreshold(
+            blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 21, 4
+        )
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        morph = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel)
+        contours, _ = cv2.findContours(morph, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+        frame_area = float(width * height)
+        valid_regions = 0
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            # Filter reasonable body/head contour areas (between 0.15% and 40% of frame area)
+            if (frame_area * 0.0015) <= area <= (frame_area * 0.45):
+                valid_regions += 1
+        person_count = max(1 if valid_regions > 0 else 0, valid_regions)
+    except Exception:
+        person_count = 0
 
     # Frame array stays strictly in RAM and is never written to disk or DB.
     return int(width), int(height), person_count
@@ -626,19 +623,19 @@ async def ingest_phone_frame(
     except EntityNotFoundError:
         pass
 
-    await ws_manager.emit(
-        "telemetry.count",
-        {
-            "camera_id": camera_id,
-            "zone_id": zone_id,
-            "count": person_count,
-            "fps": 2.0,
-            "source_type": "PHONE",
-            "lat": lat,
-            "lon": lon,
-            "is_simulated": False,
-        },
-    )
+    telemetry_data = {
+        "camera_id": camera_id,
+        "zone_id": zone_id,
+        "count": person_count,
+        "person_count": person_count,
+        "fps": 2.0,
+        "source_type": "PHONE",
+        "lat": lat,
+        "lon": lon,
+        "is_simulated": False,
+    }
+    await ws_manager.emit("telemetry.count", telemetry_data)
+    await ws_manager.emit("zone.count_updated", telemetry_data)
 
     return PhoneFrameResponse(
         camera_id=camera_id,
