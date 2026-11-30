@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: aegis-crowd-safety-api
+    runtime: python
+    plan: free
+    branch: master
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT --proxy-headers
+    healthCheckPath: /health
+    envVars:
+      - key: AEGIS_ENV
+        value: production
+      - key: AEGIS_DEPLOYMENT_MODE
+        value: cloud
+      - key: AEGIS_ENABLE_API_DOCS
+        value: "false"
+      - key: AEGIS_RATE_LIMIT_ENABLED
+        value: "true"
+      - key: AEGIS_RATE_LIMIT_LOGIN_MAX_REQUESTS
+        value: "20"
+      - key: AEGIS_RATE_LIMIT_LOGIN_WINDOW_SECONDS
+        value: "60"
+      - key: AEGIS_JWT_EXPIRES_SECONDS
+        value: "3600"
+      - key: AEGIS_GPS_STALE_THRESHOLD_SECONDS
+        value: "120"
+      - key: AEGIS_JWT_SECRET
+        generateValue: true
+      - key: AEGIS_DATABASE_URL
+        sync: false
+      - key: AEGIS_CORS_ORIGINS
+        sync: false
+      - key: AEGIS_VALKEY_URL
+        sync: false
+      - key: AEGIS_TRUSTED_PROXIES
+        value: "*"
