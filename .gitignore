@@ -22,3 +22,10 @@ desktop.ini
 dashboard/dist/
 responder-pwa/dist/
 *.tsbuildinfo
+
+# Local runtime state & logs
+infra/local/local.env
+infra/local/logs/
+infra/local/*.db*
+infra/local/*.pids.json
+edge/sync/*.db*

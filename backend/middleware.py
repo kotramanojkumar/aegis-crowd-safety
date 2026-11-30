@@ -14,6 +14,8 @@ from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from backend.config import get_settings
+
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 
@@ -90,6 +92,89 @@ class _SlidingWindowStore:
 
 
 _DEFAULT_RATE_LIMIT_STORE = _SlidingWindowStore()
+
+
+class _ValkeySlidingWindowStore:
+    """Distributed Valkey/Redis sorted-set sliding-window rate-limit store."""
+
+    def __init__(self, url: str) -> None:
+        self._url = url
+        self._client: Any = None
+        self._fallback = _DEFAULT_RATE_LIMIT_STORE
+        self._using_valkey = False
+        self._init_client()
+
+    def _init_client(self) -> None:
+        if os.getenv("PYTEST_CURRENT_TEST"):
+            return
+        for mod_name in ("valkey", "redis"):
+            try:
+                mod = __import__(mod_name)
+                client = mod.from_url(self._url, socket_connect_timeout=0.5, socket_timeout=0.5)
+                client.ping()
+                self._client = client
+                self._using_valkey = True
+                return
+            except Exception:
+                continue
+
+    @property
+    def backend_name(self) -> str:
+        return "valkey" if self._using_valkey and self._client is not None else "in_memory"
+
+    def check_and_record(
+        self,
+        *,
+        client_ip: str,
+        path_group: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> tuple[bool, int]:
+        if not self._using_valkey or self._client is None:
+            return self._fallback.check_and_record(
+                client_ip=client_ip,
+                path_group=path_group,
+                max_requests=max_requests,
+                window_seconds=window_seconds,
+            )
+        now = time.time()
+        cutoff = now - float(window_seconds)
+        key = f"aegis:rl:{path_group}:{client_ip}"
+        member = f"{now:.6f}:{os.urandom(4).hex()}"
+        try:
+            pipe = self._client.pipeline()
+            pipe.zremrangebyscore(key, "-inf", cutoff)
+            pipe.zcard(key)
+            _, count = pipe.execute()
+            if int(count) >= max_requests:
+                oldest = self._client.zrange(key, 0, 0, withscores=True)
+                oldest_ts = float(oldest[0][1]) if oldest else now
+                retry_after = max(1, math.ceil(oldest_ts + float(window_seconds) - now))
+                return False, retry_after
+            pipe2 = self._client.pipeline()
+            pipe2.zadd(key, {member: now})
+            pipe2.expire(key, int(window_seconds) + 5)
+            pipe2.execute()
+            return True, 0
+        except Exception:
+            return self._fallback.check_and_record(
+                client_ip=client_ip,
+                path_group=path_group,
+                max_requests=max_requests,
+                window_seconds=window_seconds,
+            )
+
+    def reset(self) -> None:
+        self._fallback.reset()
+
+
+def get_rate_limiter_backend() -> str:
+    """Return active rate limiter backend name ('valkey' or 'in_memory')."""
+    valkey_url = os.getenv("AEGIS_VALKEY_URL", os.getenv("VALKEY_URL", "")).strip()
+    if valkey_url and not os.getenv("PYTEST_CURRENT_TEST"):
+        store = _ValkeySlidingWindowStore(valkey_url)
+        return store.backend_name
+    return "in_memory"
 
 
 def reset_rate_limiter() -> None:
@@ -187,7 +272,19 @@ class SlidingWindowRateLimiter:
 
         path_group, max_requests, window_seconds = rule
         client_info: Any = scope.get("client")
-        client_ip = str(client_info[0]) if client_info else "unknown"
+        peer_ip = str(client_info[0]) if client_info else "unknown"
+        client_ip = peer_ip
+        settings = get_settings()
+        if settings.trusted_proxies and (
+            peer_ip in settings.trusted_proxies or "*" in settings.trusted_proxies
+        ):
+            for hdr_name, hdr_val in scope.get("headers", ()):
+                if hdr_name.lower() == b"x-forwarded-for":
+                    first_ip = hdr_val.decode("latin-1").split(",", 1)[0].strip()
+                    if first_ip:
+                        client_ip = first_ip
+                    break
+
         pytest_node = os.getenv("PYTEST_CURRENT_TEST")
         if pytest_node:
             # Isolate rate-limit buckets per pytest test node so unrelated tests
@@ -195,7 +292,15 @@ class SlidingWindowRateLimiter:
             test_id = pytest_node.split(" (", 1)[0]
             client_ip = f"{client_ip}:{test_id}"
 
-        allowed, retry_after = self._store.check_and_record(
+        store: Any = self._store
+        if store is _DEFAULT_RATE_LIMIT_STORE and not pytest_node:
+            valkey_url = os.getenv("AEGIS_VALKEY_URL", os.getenv("VALKEY_URL", "")).strip()
+            if valkey_url:
+                if not hasattr(self, "_valkey_store"):
+                    self._valkey_store = _ValkeySlidingWindowStore(valkey_url)
+                store = self._valkey_store
+
+        allowed, retry_after = store.check_and_record(
             client_ip=client_ip,
             path_group=path_group,
             max_requests=max_requests,

@@ -236,6 +236,14 @@ export class AegisApiClient {
   async getAnalyticsSummary(): Promise<AnalyticsSummary> {
     return this.request<AnalyticsSummary>('/api/v1/analytics/summary');
   }
+
+  async getSyncStatus(): Promise<{
+    deployment_mode: 'local' | 'cloud' | 'hybrid';
+    edges: Array<{ edge_id: string; last_seq: number; last_sync_at: string | null; acked_count: number }>;
+    total_acked_events: number;
+  }> {
+    return this.request('/api/v1/sync/status');
+  }
 }
 
 export const apiClient = new AegisApiClient();

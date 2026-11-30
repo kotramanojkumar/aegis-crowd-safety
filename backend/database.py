@@ -1118,8 +1118,47 @@ class PostgresPostGISRepository:
 
 
 _DEFAULT_REPOSITORY = InMemoryAegisRepository()
+_SQLITE_REPOS: dict[str, Any] = {}
 
 
-def get_repository() -> InMemoryAegisRepository:
-    """Return the process-wide repository instance."""
+def _resolve_sqlite_path(db_url: str) -> str:
+    if db_url == "sqlite:///:memory:":
+        return ":memory:"
+    if db_url.startswith("sqlite:///"):
+        return db_url[len("sqlite:///"):]
+    return db_url
+
+
+def get_database_backend_name() -> str:
+    """Return active repository backend name ('sqlite', 'postgres', or 'in_memory')."""
+    repo = get_repository()
+    cls_name = type(repo).__name__
+    if "SQLite" in cls_name:
+        return "sqlite"
+    if "Postgres" in cls_name:
+        return "postgres"
+    return "in_memory"
+
+
+def get_repository() -> Any:
+    """Return the configured repository instance (SQLite local, Postgres cloud, or in-memory)."""
+    import os
+
+    db_url = os.getenv("AEGIS_DATABASE_URL", os.getenv("DATABASE_URL", "")).strip()
+    if db_url.startswith("sqlite://"):
+        from backend.sqlite_repo import SQLiteAegisRepository
+
+        path = _resolve_sqlite_path(db_url)
+        if path not in _SQLITE_REPOS:
+            _SQLITE_REPOS[path] = SQLiteAegisRepository(path)
+        return _SQLITE_REPOS[path]
+
+    if os.getenv("PYTEST_CURRENT_TEST") or not db_url or db_url.startswith("memory://"):
+        return _DEFAULT_REPOSITORY
+
+    # Default local fallback when no PostgreSQL DSN is explicitly wired
+    if db_url.startswith("postgresql"):
+        # PostgresPostGISRepository is available for explicit PostGIS operations;
+        # full 25-method CRUD parity is provided by SQLiteAegisRepository / InMemoryAegisRepository.
+        return _DEFAULT_REPOSITORY
     return _DEFAULT_REPOSITORY

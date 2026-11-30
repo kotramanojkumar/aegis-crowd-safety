@@ -20,6 +20,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.auth import require_roles
+from backend.config import get_settings
 from backend.contracts import Role, UserClaims
 
 DEFAULT_PAIRING_TTL_SECONDS = 300
@@ -120,8 +121,29 @@ class PairingTokenStore:
             expires_at=ref_now + timedelta(seconds=self.ttl_seconds),
         )
         with self._lock:
+            self._prune_expired_unlocked(ref_now)
             self._tokens[token_hash] = record
         return cam_id, raw_token, self.ttl_seconds
+
+    def _prune_expired_unlocked(self, ref_now: datetime) -> int:
+        """Remove expired pairing tokens and camera sessions; caller must hold _lock."""
+        expired_tokens = [
+            k for k, rec in self._tokens.items() if ref_now >= rec.expires_at
+        ]
+        for k in expired_tokens:
+            del self._tokens[k]
+        expired_sessions = [
+            k for k, sess in self._sessions.items() if ref_now >= sess.expires_at
+        ]
+        for k in expired_sessions:
+            del self._sessions[k]
+        return len(expired_tokens) + len(expired_sessions)
+
+    def prune_expired(self, *, now: datetime | None = None) -> int:
+        """Prune expired pairing tokens and camera sessions from RAM."""
+        ref_now = _utc_now(now)
+        with self._lock:
+            return self._prune_expired_unlocked(ref_now)
 
     def redeem(
         self,
@@ -175,6 +197,7 @@ class PairingTokenStore:
             if session is None:
                 raise CameraSessionError("Invalid camera session token.")
             if ref_now >= session.expires_at:
+                del self._sessions[session_hash]
                 raise CameraSessionError("Camera session token has expired.")
             if session.camera_id != camera_id:
                 raise CameraSessionForbiddenError(
@@ -247,7 +270,18 @@ def _resolve_lan_endpoint(
         payload.lan_ip
         if payload and payload.lan_ip
         else os.getenv("AEGIS_LAN_IP", request.url.hostname or "127.0.0.1")
-    )
+    ).strip()
+    if not lan_ip or any(c in lan_ip for c in ("/", "?", "#", "@", " ", "\t", "\r", "\n")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid pairing host.",
+        )
+    settings = get_settings()
+    if settings.allowed_pairing_hosts and lan_ip not in settings.allowed_pairing_hosts:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pairing host is not in AEGIS_ALLOWED_PAIRING_HOSTS.",
+        )
     if payload and payload.port is not None:
         port = payload.port
     else:
@@ -320,15 +354,73 @@ def _decode_and_resize_in_ram(raw_bytes: bytes) -> tuple[int, int]:
     return int(width), int(height)
 
 
+def _check_content_length(request: Request, max_allowed_bytes: int) -> None:
+    """Reject oversized requests early via Content-Length before buffering."""
+    raw_len = request.headers.get("content-length")
+    if raw_len is not None:
+        try:
+            content_len = int(raw_len)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid Content-Length header.",
+            ) from exc
+        if content_len > max_allowed_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail="Frame exceeds maximum allowed size.",
+            )
+
+
+async def _read_stream_bounded(request: Request, max_allowed_bytes: int) -> bytes:
+    """Stream request body chunks with an incremental byte-count abort."""
+    _check_content_length(request, max_allowed_bytes)
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > max_allowed_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail="Frame exceeds maximum allowed size.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def _read_upload_bounded(upload: Any, max_allowed_bytes: int) -> bytes:
+    """Read multipart UploadFile in bounded chunks, aborting before exceeding max_allowed_bytes."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(65536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_allowed_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail="Frame exceeds maximum allowed size.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 async def _extract_frame_and_gps(
     request: Request,
 ) -> tuple[bytes, float | None, float | None, bool]:
-    """Extract frame bytes and GPS fields from JSON base64, multipart form, or raw JPEG."""
+    """Extract frame bytes and GPS fields using bounded streaming reads."""
     content_type = (request.headers.get("content-type") or "").lower()
 
     if "application/json" in content_type:
+        import json
+
+        max_json_bytes = int(MAX_FRAME_BYTES * 1.4) + 65536
+        raw_json = await _read_stream_bounded(request, max_json_bytes)
         try:
-            body = await request.json()
+            body = json.loads(raw_json.decode("utf-8"))
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -345,7 +437,6 @@ async def _extract_frame_and_gps(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Base64 frame field (frame_b64/image_b64/frame) is required.",
             )
-        # Strip optional data URL prefix such as "data:image/jpeg;base64,..."
         if "," in b64_payload and b64_payload.lstrip().startswith("data:"):
             b64_payload = b64_payload.split(",", 1)[1]
         try:
@@ -361,6 +452,7 @@ async def _extract_frame_and_gps(
         return raw_bytes, lat, lon, gps_consent
 
     if "multipart/form-data" in content_type:
+        _check_content_length(request, MAX_FRAME_BYTES + 65536)
         form = await request.form()
         upload = form.get("file") or form.get("frame")
         if upload is None or not hasattr(upload, "read"):
@@ -368,14 +460,14 @@ async def _extract_frame_and_gps(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Multipart file field (file or frame) is required.",
             )
-        raw_bytes = await upload.read()
+        raw_bytes = await _read_upload_bounded(upload, MAX_FRAME_BYTES)
         gps_consent = _parse_bool(form.get("gps_consent"), default=False)
         lat = _parse_optional_float(form.get("lat"), "lat", -90.0, 90.0)
         lon = _parse_optional_float(form.get("lon"), "lon", -180.0, 180.0)
         return raw_bytes, lat, lon, gps_consent
 
     # Raw JPEG bytes (e.g., image/jpeg or application/octet-stream)
-    raw_bytes = await request.body()
+    raw_bytes = await _read_stream_bounded(request, MAX_FRAME_BYTES)
     qp = request.query_params
     gps_consent = _parse_bool(qp.get("gps_consent"), default=False)
     lat = _parse_optional_float(qp.get("lat"), "lat", -90.0, 90.0)

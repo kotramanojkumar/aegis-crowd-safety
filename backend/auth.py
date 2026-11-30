@@ -10,7 +10,7 @@ import os
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from backend.config import get_settings
@@ -18,6 +18,7 @@ from backend.contracts import Role, UserClaims
 
 PBKDF2_ALGORITHM = "pbkdf2_sha256"
 DEFAULT_PBKDF2_ITERATIONS = 200_000
+AUTH_COOKIE_NAME = "aegis_session"
 
 security_scheme = HTTPBearer(auto_error=False)
 
@@ -181,17 +182,26 @@ def decode_access_token(
 
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
 ) -> UserClaims:
-    """FastAPI dependency extracting and validating the current Bearer JWT."""
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    """FastAPI dependency extracting and validating Bearer JWT or HttpOnly session cookie."""
+    token: str | None = None
+    if credentials is not None and credentials.scheme.lower() == "bearer":
+        token = credentials.credentials
+    else:
+        cookie_token = request.cookies.get(AUTH_COOKIE_NAME)
+        if cookie_token:
+            token = cookie_token
+
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing bearer token.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     try:
-        return decode_access_token(credentials.credentials)
+        return decode_access_token(token)
     except TokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

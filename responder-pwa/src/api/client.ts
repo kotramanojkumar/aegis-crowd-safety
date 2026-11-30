@@ -20,7 +20,10 @@ const RAW_BASE_URL =
 
 export const API_BASE_URL = RAW_BASE_URL.replace(/\/+$/, '');
 
-const TOKEN_STORAGE_KEY = 'aegis_responder_jwt';
+// SEC-007 remediation: never persist bearer JWTs in browser web storage.
+// Authentication uses HttpOnly session cookies (`credentials: 'include'`)
+// plus an optional in-memory token for the active page lifetime only.
+let inMemoryToken: string | null = null;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -35,27 +38,15 @@ export class ApiError extends Error {
 }
 
 export function getStoredToken(): string | null {
-  try {
-    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
+  return inMemoryToken;
 }
 
 export function setStoredToken(token: string): void {
-  try {
-    window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } catch {
-    // Ignore storage quota or private-mode errors.
-  }
+  inMemoryToken = token;
 }
 
 export function clearStoredToken(): void {
-  try {
-    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors.
-  }
+  inMemoryToken = null;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -95,6 +86,7 @@ async function requestJson<T>(
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...rest,
+    credentials: 'include',
     headers: mergedHeaders,
   });
 
@@ -111,7 +103,7 @@ async function requestJson<T>(
 }
 
 export async function login(payload: LoginRequest): Promise<TokenResponse> {
-  return requestJson<TokenResponse>('/api/v1/auth/login', {
+  return requestJson<TokenResponse>('/api/v1/auth/login?set_cookie=true', {
     method: 'POST',
     body: JSON.stringify(payload),
   });

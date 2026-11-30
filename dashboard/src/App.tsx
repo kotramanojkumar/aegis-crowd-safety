@@ -72,6 +72,9 @@ export function App() {
   const [responders, setResponders] = useState<Responder[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [deploymentMode, setDeploymentMode] = useState<'local' | 'cloud' | 'hybrid'>('local');
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [backendOnline, setBackendOnline] = useState<boolean>(true);
   const [seeding, setSeeding] = useState(false);
 
   const fetchAll = useCallback(async () => {
@@ -97,13 +100,25 @@ export function App() {
       apiClient.listIncidents(),
       apiClient.listResponders(),
       apiClient.getAnalyticsSummary(),
+      apiClient.getSyncStatus(),
     ]);
 
+    const anyFulfilled = results.some((r) => r.status === 'fulfilled');
+    setBackendOnline(anyFulfilled);
     if (results[0].status === 'fulfilled') setZones(results[0].value);
     if (results[1].status === 'fulfilled') setCameras(results[1].value);
     if (results[2].status === 'fulfilled') setIncidents(results[2].value);
     if (results[3].status === 'fulfilled') setResponders(results[3].value);
     if (results[4].status === 'fulfilled') setAnalytics(results[4].value);
+    if (results[5].status === 'fulfilled') {
+      setDeploymentMode(results[5].value.deployment_mode);
+      const latestEdgeSync = results[5].value.edges
+        .map((e) => e.last_sync_at)
+        .filter((ts): ts is string => Boolean(ts))
+        .sort()
+        .pop() ?? null;
+      setLastSyncAt(latestEdgeSync);
+    }
 
     const failures = results.filter((r) => r.status === 'rejected');
     if (failures.length === results.length) {
@@ -378,6 +393,38 @@ export function App() {
         </nav>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span
+            className="badge badge-normal"
+            title={`Active backend deployment mode: ${deploymentMode.toUpperCase()}`}
+          >
+            <span>MODE: {deploymentMode.toUpperCase()}</span>
+          </span>
+
+          <span
+            className={`badge ${
+              !backendOnline
+                ? 'badge-critical'
+                : syncError
+                  ? 'badge-warning'
+                  : 'badge-normal'
+            }`}
+            title={
+              lastSyncAt
+                ? `Last sync: ${lastSyncAt}`
+                : 'No outbound edge sync received yet'
+            }
+          >
+            <span>
+              {!backendOnline
+                ? 'OFFLINE'
+                : syncError
+                  ? 'SYNC FAILED'
+                  : wsState.status === 'connected'
+                    ? 'CONNECTED'
+                    : 'SYNC PENDING'}
+            </span>
+          </span>
+
           <span
             className={`badge ${
               wsState.status === 'connected'

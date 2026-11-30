@@ -85,6 +85,10 @@ E:\One Man\
 - **[REPORT.md](./REPORT.md)** — Full 16-section B.Tech academic capstone report draft
 - **[DELIVERY_SUMMARY.md](./DELIVERY_SUMMARY.md)** — Phase 1–7 delivery summary, metrics, open findings, and git history
 - **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)** — Detailed architecture and Mermaid diagrams
+- **[docs/LOCAL_DEPLOYMENT.md](./docs/LOCAL_DEPLOYMENT.md)** & **[infra/local/LOCAL_DEPLOYMENT.md](./infra/local/LOCAL_DEPLOYMENT.md)** — Local Windows offline deployment (`install_local.ps1`, `start_local.ps1`, `stop_local.ps1`)
+- **[docs/PRODUCTION_DEPLOYMENT.md](./docs/PRODUCTION_DEPLOYMENT.md)** & **[docs/DEPLOYMENT_PROVIDER_COMPARISON.md](./docs/DEPLOYMENT_PROVIDER_COMPARISON.md)** — Cloud hosting comparison and production configuration
+- **[docs/HYBRID_SYNC_PROTOCOL.md](./docs/HYBRID_SYNC_PROTOCOL.md)** & **[infra/edge/EDGE_DEPLOYMENT.md](./infra/edge/EDGE_DEPLOYMENT.md)** — Outbound edge-to-cloud sync protocol and Windows edge setup
+- **[docs/HYBRID_DEPLOYMENT_AUDIT.md](./docs/HYBRID_DEPLOYMENT_AUDIT.md)** & **[docs/PRODUCTION_SECURITY_CHECKLIST.md](./docs/PRODUCTION_SECURITY_CHECKLIST.md)** — Hybrid readiness audit and pre-exposure security checklist
 
 ---
 
@@ -105,9 +109,6 @@ Per [`docs/EVALUATION.md`](./docs/EVALUATION.md):
 
 ## Limitations & Open Security Findings
 
-- **Open Security Findings** ([`docs/SECURITY_FINDINGS.md`](./docs/SECURITY_FINDINGS.md)):
-  - `SEC-007` (Medium, **OPEN**): Responder PWA JWT stored in `window.localStorage` (`responder-pwa/src/api/client.ts`).
-  - `SEC-008` (Medium, **OPEN**): Phone pairing LAN HTTPS termination not enforced by FastAPI, and `PairingTokenStore` lacks background pruning of expired records (`backend/pairing.py`).
-  - `SEC-009` (Medium, **OPEN**): Full request body read into RAM before checking `MAX_FRAME_BYTES` (10 MiB) in `backend/pairing.py`.
+- **Security Findings** ([`docs/SECURITY_FINDINGS.md`](./docs/SECURITY_FINDINGS.md)): `SEC-001`–`SEC-011` code-level remediations verified (`91 passed` in `pytest`, including Stage 3 `SEC-007`/`SEC-008`/`SEC-009` regression tests); physical `mkcert` LAN HTTPS and live Valkey distributed rate limiting remain `NOT VERIFIED`.
 - **`NOT VERIFIED` Integrations (12 items)** ([`docs/EVALUATION.md`](./docs/EVALUATION.md), [`docs/KNOWN_LIMITATIONS.md`](./docs/KNOWN_LIMITATIONS.md)): Live PostgreSQL/PostGIS CRUD, live OSRM `foot.lua` routing, live RTSP/MediaMTX streams, physical phone LAN HTTPS pairing, physical USB disconnect/reconnect recovery, live DM-Count checkpoint accuracy, live Web Push (`pywebpush`), live Telegram bot delivery, PWA browser offline E2E, real multi-camera physical CPU scaling, real bathing-ghat field accuracy, and `ruff`/`mypy` (unless run locally).
 - **Dataset Restrictions**: ShanghaiTech and UCF-QNRF are **non-commercial research only** (`eval/LICENSE_REGISTRY.md`).

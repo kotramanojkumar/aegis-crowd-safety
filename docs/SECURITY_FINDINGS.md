@@ -1,7 +1,7 @@
 # Security Findings & Architecture Report — Aegis Crowd Safety
 
-**Document Scope**: Phase 6–7 Consolidated Security Review  
-**Status**: 8 Fixed / Implemented, **3 Open (Medium)** — `SEC-007`, `SEC-008`, `SEC-009`
+**Document Scope**: Phase 6–7 + Hybrid Deployment Stage 3 Security Review  
+**Status**: 11 Fixed / Implemented (`SEC-001`–`SEC-011` code-level fixes verified by regression tests; physical LAN HTTPS & live Valkey deployment remain `NOT VERIFIED`)
 
 > [!NOTE]
 > This document preserves the canonical **Phase 6 Findings Register (`SEC-001` through `SEC-011`)** verified against the current repository source files. Note that [SECURITY_AUDIT.md](./SECURITY_AUDIT.md) uses slightly different numbering for some items and also tracks additional hardening controls (`redact_source_uri()` in `backend/database.py`, `hmac.compare_digest` in `backend/auth.py`/`backend/pairing.py`, and calibration validation in `backend/routes/calibration.py`); both are reconciled below.
@@ -32,9 +32,9 @@ The security review of Aegis Crowd Safety combined OWASP-aligned manual code rev
 | **SEC-004** | **High** | **FIXED** | Development JWT fallback outside exact production environment | `backend/config.py` (`Settings._reject_dev_secret_in_production`, `DEV_ONLY_JWT_SECRET_FALLBACK`), `backend/main.py` (`_ensure_dev_seed_users`) |
 | **SEC-005** | **Medium** | **FIXED / IMPLEMENTED** | Login brute-force rate limiting (in-memory only; not distributed) | `backend/middleware.py` (`SlidingWindowRateLimiter`, `_SlidingWindowStore`) |
 | **SEC-006** | **Medium** | **FIXED / IMPLEMENTED** | Missing HTTP security headers | `backend/middleware.py` (`SecurityHeadersMiddleware`) |
-| **SEC-007** | **Medium** | **OPEN** | PWA JWT stored in `window.localStorage` | `responder-pwa/src/api/client.ts` (`TOKEN_STORAGE_KEY`, `getStoredToken`, `setStoredToken`) |
-| **SEC-008** | **Medium** | **OPEN** | Phone pairing LAN host, HTTPS enforcement, and token pruning | `backend/pairing.py` (`PairingTokenStore`, `_PairingRecord`, `create_pairing_qr`) |
-| **SEC-009** | **Medium** | **OPEN** | Full request-body read before enforcing `MAX_FRAME_BYTES` (10 MiB) | `backend/pairing.py` (`MAX_FRAME_BYTES`, `_extract_frame_and_gps`, `ingest_phone_frame`) |
+| **SEC-007** | **Medium** | **FIXED** | PWA JWT removed from `localStorage`; uses `HttpOnly` cookie (`aegis_session`) + in-memory token (`credentials: 'include'`) | `responder-pwa/src/api/client.ts`, `backend/auth.py`, `backend/main.py` (`test_sec007_httponly_cookie_auth_and_no_pwa_localstorage`) |
+| **SEC-008** | **Medium** | **FIXED (Code) / TLS NV** | Added `PairingTokenStore.prune_expired()` + `AEGIS_ALLOWED_PAIRING_HOSTS` host validation (physical `mkcert` LAN HTTPS remains `NOT VERIFIED`) | `backend/pairing.py` (`_prune_expired_unlocked`, `_resolve_lan_endpoint`, `test_sec008_pairing_prunes_expired_and_enforces_allowed_hosts`) |
+| **SEC-009** | **Medium** | **FIXED** | Bounded streaming reads (`_check_content_length`, `_read_stream_bounded`, `_read_upload_bounded`) abort with HTTP 413 before exceeding `MAX_FRAME_BYTES` | `backend/pairing.py` (`test_sec009_bounded_streaming_rejects_oversized_frame_early`) |
 | **SEC-010** | **Low** | **FIXED** | Future GPS timestamp spoofing | `backend/routes/responders.py` (`update_location`, `location_updated_at`) |
 | **SEC-011** | **Low** | **FIXED** | Duplicate reconnect route and invalid health status payload | `backend/routes/cameras.py` (`reconnect_camera`, `update_camera_health`) |
 
