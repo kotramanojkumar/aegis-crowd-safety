@@ -17,3 +17,8 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Frontend build artifacts
+dashboard/dist/
+responder-pwa/dist/
+*.tsbuildinfo

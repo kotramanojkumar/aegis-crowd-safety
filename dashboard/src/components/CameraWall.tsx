@@ -235,7 +235,9 @@ export function CameraWall({
                     </div>
 
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                      <span className="badge badge-neutral">{cam.source_type}</span>
+                      {cam.source_type !== 'SIMULATED' && (
+                        <span className="badge badge-neutral">{cam.source_type}</span>
+                      )}
                       {isSim ? (
                         <span className="badge badge-simulated">SIMULATED</span>
                       ) : (

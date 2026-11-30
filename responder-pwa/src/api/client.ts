@@ -1,9 +1,7 @@
 import type {
   Incident,
-  IncidentActionRequest,
   IncidentStatus,
   LoginRequest,
-  ResponderAvailabilityUpdate,
   ResponderLocationUpdate,
   ResponderProfile,
   TokenResponse,
@@ -126,24 +124,54 @@ export async function getMe(token: string): Promise<UserClaims> {
   });
 }
 
+function normalizeResponder(raw: Record<string, unknown>): ResponderProfile {
+  return {
+    responder_id: String(raw.responder_id ?? raw.id ?? ''),
+    name: String(raw.name ?? raw.full_name ?? raw.username ?? ''),
+    role: raw.role as ResponderProfile['role'],
+    available: Boolean(raw.available ?? raw.is_available ?? false),
+    gps_consent: Boolean(raw.gps_consent ?? false),
+    lat: raw.lat != null ? Number(raw.lat) : null,
+    lon: raw.lon != null ? Number(raw.lon) : null,
+    location_updated_at: raw.location_updated_at ? String(raw.location_updated_at) : null,
+  };
+}
+
+function normalizeIncident(raw: Record<string, unknown>): Incident {
+  return {
+    incident_id: String(raw.incident_id ?? raw.id ?? ''),
+    zone_id: String(raw.zone_id ?? ''),
+    title: String(raw.title ?? ''),
+    description: raw.description ? String(raw.description) : undefined,
+    severity: raw.severity as Incident['severity'],
+    status: raw.status as Incident['status'],
+    assigned_responder_id: raw.assigned_responder_id ? String(raw.assigned_responder_id) : null,
+    created_at: String(raw.created_at ?? ''),
+    updated_at: String(raw.updated_at ?? ''),
+  };
+}
+
 export async function listResponders(token: string): Promise<ResponderProfile[]> {
-  return requestJson<ResponderProfile[]>('/api/v1/responders', {
+  const res = await requestJson<Record<string, unknown>[] | { responders: Record<string, unknown>[] }>('/api/v1/responders', {
     method: 'GET',
     token,
   });
+  const list = Array.isArray(res) ? res : res.responders ?? [];
+  return list.map(normalizeResponder);
 }
 
 export async function getResponder(
   responderId: string,
   token: string,
 ): Promise<ResponderProfile> {
-  return requestJson<ResponderProfile>(
+  const res = await requestJson<Record<string, unknown>>(
     `/api/v1/responders/${encodeURIComponent(responderId)}`,
     {
       method: 'GET',
       token,
     },
   );
+  return normalizeResponder(res);
 }
 
 export async function updateResponderAvailability(
@@ -151,15 +179,15 @@ export async function updateResponderAvailability(
   available: boolean,
   token: string,
 ): Promise<ResponderProfile> {
-  const body: ResponderAvailabilityUpdate = { available };
-  return requestJson<ResponderProfile>(
+  const res = await requestJson<Record<string, unknown>>(
     `/api/v1/responders/${encodeURIComponent(responderId)}/availability`,
     {
       method: 'PATCH',
       token,
-      body: JSON.stringify(body),
+      body: JSON.stringify({ is_available: available }),
     },
   );
+  return normalizeResponder(res);
 }
 
 export async function updateResponderLocation(
@@ -169,23 +197,21 @@ export async function updateResponderLocation(
 ): Promise<ResponderProfile> {
   // Enforce explicit GPS consent at the network boundary: never transmit
   // coordinates when gps_consent is false.
-  const sanitizedPayload: ResponderLocationUpdate = payload.gps_consent
+  const sanitizedPayload = payload.gps_consent
     ? {
-        responder_id: responderId,
         lat: payload.lat,
         lon: payload.lon,
         gps_consent: true,
         location_updated_at: payload.location_updated_at,
       }
     : {
-        responder_id: responderId,
         lat: null,
         lon: null,
         gps_consent: false,
         location_updated_at: payload.location_updated_at,
       };
 
-  return requestJson<ResponderProfile>(
+  const res = await requestJson<Record<string, unknown>>(
     `/api/v1/responders/${encodeURIComponent(responderId)}/location`,
     {
       method: 'POST',
@@ -193,6 +219,7 @@ export async function updateResponderLocation(
       body: JSON.stringify(sanitizedPayload),
     },
   );
+  return normalizeResponder(res);
 }
 
 export async function listIncidents(
@@ -202,10 +229,12 @@ export async function listIncidents(
   const query = statusFilter
     ? `?status=${encodeURIComponent(statusFilter)}`
     : '';
-  return requestJson<Incident[]>(`/api/v1/incidents${query}`, {
+  const res = await requestJson<Record<string, unknown>[] | { incidents: Record<string, unknown>[] }>(`/api/v1/incidents${query}`, {
     method: 'GET',
     token,
   });
+  const list = Array.isArray(res) ? res : res.incidents ?? [];
+  return list.map(normalizeIncident);
 }
 
 export async function acknowledgeIncident(
@@ -213,15 +242,15 @@ export async function acknowledgeIncident(
   token: string,
   note?: string,
 ): Promise<Incident> {
-  const body: IncidentActionRequest = note ? { note } : {};
-  return requestJson<Incident>(
+  void note;
+  const res = await requestJson<Record<string, unknown>>(
     `/api/v1/incidents/${encodeURIComponent(incidentId)}/acknowledge`,
     {
       method: 'POST',
       token,
-      body: JSON.stringify(body),
     },
   );
+  return normalizeIncident(res);
 }
 
 export async function resolveIncident(
@@ -229,13 +258,13 @@ export async function resolveIncident(
   token: string,
   note?: string,
 ): Promise<Incident> {
-  const body: IncidentActionRequest = note ? { note } : {};
-  return requestJson<Incident>(
+  void note;
+  const res = await requestJson<Record<string, unknown>>(
     `/api/v1/incidents/${encodeURIComponent(incidentId)}/resolve`,
     {
       method: 'POST',
       token,
-      body: JSON.stringify(body),
     },
   );
+  return normalizeIncident(res);
 }

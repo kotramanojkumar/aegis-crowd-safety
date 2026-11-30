@@ -26,6 +26,11 @@ function escapeHtml(value: string | undefined | null): string {
     .replace(/'/g, '&#39;');
 }
 
+function toLeafletPolygon(ring: [number, number][]): [number, number][] {
+  // Backend/GeoJSON stores [lon, lat]; Leaflet L.polygon expects [lat, lon].
+  return ring.map(([a, b]) => (Math.abs(a) > 45 && Math.abs(b) <= 45 ? [b, a] : [a, b]));
+}
+
 export function VenueMap({ zones, cameras, responders, incidents }: VenueMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -36,7 +41,7 @@ export function VenueMap({ zones, cameras, responders, incidents }: VenueMapProp
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
-      center: [25.3176, 83.0104],
+      center: [12.9712, 77.5942],
       zoom: 16,
       zoomControl: true,
     });
@@ -70,7 +75,7 @@ export function VenueMap({ zones, cameras, responders, incidents }: VenueMapProp
     for (const zone of zones) {
       if (!zone.polygon || zone.polygon.length < 3) continue;
       const color = ALERT_COLORS[zone.alert_level] ?? '#10B981';
-      const poly = L.polygon(zone.polygon, {
+      const poly = L.polygon(toLeafletPolygon(zone.polygon), {
         color,
         weight: zone.is_simulated ? 2 : 2.5,
         dashArray: zone.is_simulated ? '6 4' : undefined,
