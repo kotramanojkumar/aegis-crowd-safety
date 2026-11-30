@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Compass, ExternalLink, LocateFixed, MapPin, Navigation } from 'lucide-react';
+import { Compass, ExternalLink, LocateFixed, Lock, MapPin, Navigation, Unlock } from 'lucide-react';
 import type { AlertLevel, Camera, Incident, Responder, Zone } from '../contracts/types';
 
 export interface VenueMapProps {
@@ -87,6 +87,7 @@ export function VenueMap({
   const hasFittedRef = useRef(false);
 
   const [mapStyle, setMapStyle] = useState<MapStyleId>('esri_street');
+  const [mapLocked, setMapLocked] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
@@ -160,6 +161,25 @@ export function VenueMap({
     };
   }, []);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (mapLocked) {
+      map.dragging.disable();
+      map.touchZoom.disable();
+      map.doubleClickZoom.disable();
+      map.scrollWheelZoom.disable();
+      map.boxZoom.disable();
+      map.keyboard.disable();
+    } else {
+      map.dragging.enable();
+      map.touchZoom.enable();
+      map.doubleClickZoom.enable();
+      map.scrollWheelZoom.enable();
+      map.boxZoom.enable();
+      map.keyboard.enable();
+    }
+  }, [mapLocked]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -349,6 +369,16 @@ export function VenueMap({
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            className={`btn btn-sm ${mapLocked ? 'btn-danger' : 'btn-ghost'}`}
+            onClick={() => setMapLocked((v) => !v)}
+            title={mapLocked ? 'Map locked (pan/zoom disabled). Click to unlock.' : 'Lock map viewport (prevents accidental zoom/pan).'}
+          >
+            {mapLocked ? <Lock size={13} /> : <Unlock size={13} />}
+            <span>{mapLocked ? 'Map Locked' : 'Lock Map'}</span>
+          </button>
 
           <button
             type="button"

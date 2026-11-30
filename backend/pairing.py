@@ -326,6 +326,7 @@ def _parse_optional_float(value: Any, name: str, low: float, high: float) -> flo
 
 
 _LATEST_RAM_FRAMES: dict[str, bytes] = {}
+_LATEST_RAM_COUNTS: dict[str, int] = {}
 _FRAME_LOCK = threading.Lock()
 
 
@@ -606,6 +607,7 @@ async def ingest_phone_frame(
     width, height, person_count = _decode_resize_and_count_in_ram(raw_bytes)
     with _FRAME_LOCK:
         _LATEST_RAM_FRAMES[camera_id] = raw_bytes
+        _LATEST_RAM_COUNTS[camera_id] = person_count
 
     if not gps_consent:
         # Privacy-by-design: clear coordinates when camera/site GPS consent is false.
@@ -621,6 +623,25 @@ async def ingest_phone_frame(
         )
         zone_id = camera.zone_id
     except EntityNotFoundError:
+        pass
+
+    # Record telemetry into repository/counts table so zone occupancy updates
+    try:
+        from backend.contracts import TelemetryCountEvent
+        from datetime import datetime, timezone
+        ev = TelemetryCountEvent(
+            zone_id=zone_id,
+            camera_id=camera_id,
+            ts=datetime.now(timezone.utc),
+            person_count=person_count,
+            uncertainty_low=max(0, person_count - 1),
+            uncertainty_high=person_count + 2,
+            density_p_m2=round(person_count / 100.0, 2),
+            is_simulated=False,
+        )
+        if hasattr(repo, "record_telemetry"):
+            repo.record_telemetry(ev)
+    except Exception:
         pass
 
     telemetry_data = {

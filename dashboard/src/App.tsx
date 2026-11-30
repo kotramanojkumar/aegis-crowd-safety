@@ -507,7 +507,7 @@ export function App() {
           >
             <FlaskConical size={13} />
             <span>
-              {seeding ? 'Loading...' : 'Load Bathing-Ghat Scenario (SIMULATED)'}
+              {seeding ? 'Loading...' : 'Load Godavari Pushkaralu Kotilingala Ghat (RMC Pilot)'}
             </span>
           </button>
 

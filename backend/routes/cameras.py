@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -79,7 +80,32 @@ def list_cameras(
     """List all registered cameras (credentials are always redacted)."""
     _ = current_user
     cameras = repo.list_cameras()
-    return CameraListResponse(cameras=cameras, count=len(cameras))
+    now = datetime.now(timezone.utc)
+    filtered_cameras: list[CameraRecord] = []
+
+    for c in cameras:
+        # If an ephemeral PHONE or browser USB camera has had no heartbeat or frame for over 45s, remove it
+        if c.source_type == SourceType.PHONE or (c.source_type == SourceType.USB and "browser" in c.source_uri):
+            last_activity = c.last_heartbeat_at or c.created_at
+            if last_activity.tzinfo is None:
+                last_activity = last_activity.replace(tzinfo=timezone.utc)
+            if (now - last_activity).total_seconds() > 45:
+                try:
+                    repo.delete_camera(c.id)
+                except Exception:
+                    pass
+                continue
+        filtered_cameras.append(c)
+
+    # Populate latest person count from counts table / cache
+    try:
+        from backend.pairing import _LATEST_RAM_COUNTS
+        for c in filtered_cameras:
+            if c.id in _LATEST_RAM_COUNTS:
+                c.person_count = _LATEST_RAM_COUNTS[c.id]
+    except Exception:
+        pass
+    return CameraListResponse(cameras=filtered_cameras, count=len(filtered_cameras))
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=CameraRecord)

@@ -642,10 +642,26 @@ class PostgresPostGISRepository:
                 conn.commit()
                 return None, None
             zid, capacity, prev_level = str(zrow[0]), int(zrow[1]), str(zrow[2])
-            new_level = _compute_alert_level(event.person_count, capacity, prev_level)
+            # Multi-camera deduplication per zone/ghat:
+            # Query recent active cameras for this zone within a 15-second window,
+            # taking the max non-overlapping count rather than blind addition or replacement.
+            cur.execute(
+                "SELECT DISTINCT ON (camera_id) camera_id, person_count "
+                "FROM counts WHERE zone_id = %s::uuid AND ts >= (NOW() - INTERVAL '15 seconds') "
+                "ORDER BY camera_id, ts DESC",
+                (zid,),
+            )
+            active_cams = cur.fetchall()
+            if active_cams and len(active_cams) > 1:
+                # Deduplicate: max observed count across overlapping angles on the same ghat/zone
+                eff_count = max(int(r[1]) for r in active_cams)
+            else:
+                eff_count = event.person_count
+
+            new_level = _compute_alert_level(eff_count, capacity, prev_level)
             cur.execute(
                 "UPDATE zones SET current_count=%s, density_p_m2=%s, alert_level=%s, updated_at=NOW() WHERE id=%s::uuid",
-                (event.person_count, event.density_p_m2, new_level, zid),
+                (eff_count, event.density_p_m2, new_level, zid),
             )
             conn.commit()
 

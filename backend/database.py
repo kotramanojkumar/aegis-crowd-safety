@@ -130,6 +130,7 @@ class CameraRecord(BaseModel):
     last_heartbeat_at: datetime | None = None
     homography_matrix: list[list[float]] | None = None
     is_calibrated: bool = False
+    person_count: int | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -474,74 +475,83 @@ class InMemoryAegisRepository:
             return updated.model_copy(deep=True)
 
     def seed_ghat_scenario(self) -> dict[str, Any]:
-        """Seed the bathing-ghat scenario with zones, simulated cameras, and initial counts."""
+        """Seed the Kotilingala Godavari Pushkaralu bathing-ghat model scenario with zones, simulated cameras, and initial counts."""
+        # Geo-anchored to Kotilingala Ghat, Rajamahendravaram (Godavari River: ~17.0045 N, 81.7760 E)
         ghat_zones = [
             {
-                "id": "ghat-main-steps",
-                "code": "ghat-main-steps",
-                "name": "Main Bathing Ghat Steps",
+                "id": "ghat-kotilingala-steps",
+                "code": "GHAT-KOTILINGALA-MAIN",
+                "name": "Kotilingala Ghat Water Edge Steps (RMC PS-1)",
                 "zone_type": ZoneType.water_edge,
-                "capacity": 200,
-                "area_m2": 120.0,
-                "polygon": [[77.5940, 12.9710], [77.5945, 12.9710], [77.5945, 12.9715], [77.5940, 12.9715]],
-                "initial_count": 145,
+                "capacity": 350,
+                "area_m2": 220.0,
+                "polygon": [[81.7755, 17.0040], [81.7765, 17.0040], [81.7765, 17.0050], [81.7755, 17.0050]],
+                "initial_count": 210,
             },
             {
-                "id": "ghat-north-entry",
-                "code": "ghat-north-entry",
-                "name": "North Pilgrim Entry",
+                "id": "ghat-inlet-gate-a",
+                "code": "GHAT-INLET-GATE-A",
+                "name": "Inlet Gate A - North Pilgrim Entry Funnel",
                 "zone_type": ZoneType.entry,
-                "capacity": 150,
-                "area_m2": 100.0,
-                "polygon": [[77.5935, 12.9716], [77.5940, 12.9716], [77.5940, 12.9720], [77.5935, 12.9720]],
-                "initial_count": 90,
+                "capacity": 200,
+                "area_m2": 130.0,
+                "polygon": [[81.7750, 17.0052], [81.7760, 17.0052], [81.7760, 17.0060], [81.7750, 17.0060]],
+                "initial_count": 95,
             },
             {
-                "id": "ghat-south-exit",
-                "code": "ghat-south-exit",
-                "name": "South Dispersal Exit",
+                "id": "ghat-outlet-gate-b",
+                "code": "GHAT-OUTLET-GATE-B",
+                "name": "Outlet Gate B - South Dispersal Corridor",
                 "zone_type": ZoneType.exit,
-                "capacity": 160,
-                "area_m2": 110.0,
-                "polygon": [[77.5945, 12.9705], [77.5950, 12.9705], [77.5950, 12.9709], [77.5945, 12.9709]],
-                "initial_count": 64,
+                "capacity": 220,
+                "area_m2": 140.0,
+                "polygon": [[81.7762, 17.0030], [81.7772, 17.0030], [81.7772, 17.0038], [81.7762, 17.0038]],
+                "initial_count": 70,
             },
             {
-                "id": "ghat-medical-tent",
-                "code": "ghat-medical-tent",
-                "name": "Ghat Medical Aid Post",
+                "id": "ghat-medical-sos",
+                "code": "GHAT-MEDICAL-SOS",
+                "name": "RMC Rapid Emergency Response Post (PS-2)",
                 "zone_type": ZoneType.medical,
-                "capacity": 50,
-                "area_m2": 60.0,
-                "polygon": [[77.5932, 12.9708], [77.5936, 12.9708], [77.5936, 12.9712], [77.5932, 12.9712]],
-                "initial_count": 12,
+                "capacity": 60,
+                "area_m2": 70.0,
+                "polygon": [[81.7745, 17.0042], [81.7752, 17.0042], [81.7752, 17.0048], [81.7745, 17.0048]],
+                "initial_count": 8,
             },
         ]
 
         ghat_cameras = [
             {
-                "id": "cam-ghat-steps-sim",
-                "zone_id": "ghat-main-steps",
-                "code": "CAM-GHAT-01",
-                "name": "Ghat Steps Overhead (Sim)",
-                "lat": 12.9712,
-                "lon": 77.5942,
+                "id": "cam-kotilingala-steps-01",
+                "zone_id": "ghat-kotilingala-steps",
+                "code": "CAM-KOTILINGALA-01",
+                "name": "Kotilingala Steps Cam 1 (Main Angle)",
+                "lat": 17.0045,
+                "lon": 81.7758,
             },
             {
-                "id": "cam-ghat-entry-sim",
-                "zone_id": "ghat-north-entry",
-                "code": "CAM-GHAT-02",
-                "name": "North Entry Funnel (Sim)",
-                "lat": 12.9718,
-                "lon": 77.5937,
+                "id": "cam-kotilingala-steps-02",
+                "zone_id": "ghat-kotilingala-steps",
+                "code": "CAM-KOTILINGALA-02",
+                "name": "Kotilingala Steps Cam 2 (Cross Angle - Deduplicated)",
+                "lat": 17.0048,
+                "lon": 81.7762,
             },
             {
-                "id": "cam-ghat-exit-sim",
-                "zone_id": "ghat-south-exit",
-                "code": "CAM-GHAT-03",
-                "name": "South Exit Corridor (Sim)",
-                "lat": 12.9707,
-                "lon": 77.5947,
+                "id": "cam-inlet-gate-a",
+                "zone_id": "ghat-inlet-gate-a",
+                "code": "CAM-INLET-GATE-A",
+                "name": "Inlet Gate A Turnstile Camera",
+                "lat": 17.0055,
+                "lon": 81.7754,
+            },
+            {
+                "id": "cam-outlet-gate-b",
+                "zone_id": "ghat-outlet-gate-b",
+                "code": "CAM-OUTLET-GATE-B",
+                "name": "Outlet Gate B Exit Camera",
+                "lat": 17.0034,
+                "lon": 81.7766,
             },
         ]
 
