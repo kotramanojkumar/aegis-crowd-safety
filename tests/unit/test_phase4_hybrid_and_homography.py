@@ -352,3 +352,65 @@ def test_edge_vision_pipeline_phase4_integration(
     assert res.event.observation is not None
     assert res.event.observation.total_count == 16
     assert math.isclose(res.event.observation.max_density_per_sqm, 0.80, abs_tol=1e-4)
+
+
+def test_hybrid_kalman_zero_flow_sudden_jump_and_noisy_snapshots() -> None:
+    est = HybridOccupancyEstimator(
+        initial_estimate=10.0,
+        initial_variance=1.0,
+        process_noise_q=0.5,
+        measurement_noise_r=9.0,
+    )
+    # 1. Zero flow and missing density snapshots: estimate stays 10.0, variance grows
+    prev_width = est.step(in_delta=0, out_delta=0, density_snapshot=None).uncertainty_high - 10.0
+    for _ in range(4):
+        res = est.step(in_delta=0, out_delta=0, density_snapshot=None)
+        width = res.uncertainty_high - res.estimate
+        assert res.estimate == 10.0
+        assert width > prev_width
+        prev_width = width
+
+    # 2. Sudden occupancy jump: density snapshot at 50.0 pulls estimate up and shrinks variance
+    pre_var = est.variance
+    jump_res = est.update_density(50.0, timestamp_ns=500)
+    assert 10.0 < jump_res.estimate < 50.0
+    assert jump_res.variance < pre_var
+    assert jump_res.variance >= 1e-9
+
+    # 3. Noisy alternating snapshots with R > Q are smoothed (estimate stays within bounds)
+    noisy_est = HybridOccupancyEstimator(
+        initial_estimate=30.0, initial_variance=1.0, process_noise_q=0.25, measurement_noise_r=16.0
+    )
+    for idx, z in enumerate([40.0, 20.0, 40.0, 20.0]):
+        out = noisy_est.step(in_delta=0, out_delta=0, density_snapshot=z, timestamp_ns=idx)
+    assert 25.0 <= out.estimate <= 35.0
+
+
+def test_homography_known_physical_distances_and_uncalibrated_guard() -> None:
+    uncal = HomographyCalibrator()
+    with pytest.raises(RuntimeError):
+        uncal.estimate_density_p_m2(10.0, 20.0)
+
+    # Collinear points must be rejected
+    with pytest.raises(ValueError, match="collinear"):
+        HomographyCalibrator(
+            [(0, 0), (10, 10), (20, 20), (30, 30)],
+            [(0, 0), (1, 0), (1, 1), (0, 1)],
+        )
+
+    # Known 200x160 px image -> 10m x 8m ground rectangle
+    cal = HomographyCalibrator(
+        [(0, 0), (200, 0), (200, 160), (0, 160)],
+        [(0.0, 0.0), (10.0, 0.0), (10.0, 8.0), (0.0, 8.0)],
+    )
+    area = cal.polygon_area_m2([(0, 0), (200, 0), (200, 160), (0, 160)])
+    assert math.isclose(area, 80.0, rel_tol=1e-5)
+
+    p0 = cal.project_point(0, 0)
+    p1 = cal.project_point(200, 0)
+    dist = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+    assert math.isclose(dist, 10.0, rel_tol=1e-5)
+    mid = cal.project_point(100, 80)
+    assert math.isclose(mid[0], 5.0, abs_tol=1e-4)
+    assert math.isclose(mid[1], 4.0, abs_tol=1e-4)
+    assert math.isclose(cal.estimate_density_p_m2(40.0, area), 0.5, rel_tol=1e-5)
