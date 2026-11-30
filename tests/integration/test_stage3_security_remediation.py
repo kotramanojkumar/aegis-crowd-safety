@@ -138,8 +138,16 @@ def test_settings_modes_cors_and_readiness(monkeypatch: pytest.MonkeyPatch) -> N
     assert health.status_code == 200
     assert health.json()["deployment_mode"] == "cloud"
 
+    # In production without a persistent DB URL, /ready must fail safely with 503
+    ready_no_db = client.get("/ready")
+    assert ready_no_db.status_code == 503
+    assert ready_no_db.json()["status"] == "not_ready"
+
+    # With a persistent DB URL configured, /ready returns 200
+    monkeypatch.setenv("AEGIS_DATABASE_URL", "sqlite:///:memory:")
     ready = client.get("/ready")
     assert ready.status_code == 200
+    assert ready.json()["database_backend"] == "sqlite"
     assert ready.json()["rate_limiter_backend"] == "in_memory"
 
 

@@ -735,3 +735,38 @@ class PostgresPostGISRepository:
         ]
         logs.reverse()
         return logs
+
+    def get_user_credentials(self, username: str) -> tuple[str, str, Role, str] | None:
+        """Fetch (user_id, username, role, password_hash) from responders table."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT id::text, username, role, password_hash FROM responders WHERE username = %s",
+                (username,),
+            )
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return (str(row[0]), str(row[1]), Role(row[2]), str(row[3]))
+
+    def upsert_user_credentials(
+        self,
+        *,
+        user_id: str | None = None,
+        username: str,
+        full_name: str,
+        role: Role,
+        password_hash: str,
+    ) -> str:
+        """Create or update a user credential record in responders table."""
+        uid = user_id or str(uuid.uuid4())
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO responders (id, username, full_name, role, password_hash) "
+                "VALUES (%s::uuid, %s, %s, %s, %s) "
+                "ON CONFLICT (username) DO UPDATE SET role=EXCLUDED.role, password_hash=EXCLUDED.password_hash, updated_at=NOW() "
+                "RETURNING id::text",
+                (uid, username, full_name, role.value, password_hash),
+            )
+            row = cur.fetchone()
+            conn.commit()
+        return str(row[0])

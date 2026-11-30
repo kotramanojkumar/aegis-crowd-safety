@@ -28,8 +28,10 @@ services:
         generateValue: true
       - key: AEGIS_DATABASE_URL
         sync: false
-      - key: AEGIS_CORS_ORIGINS
+      - key: AEGIS_BOOTSTRAP_ADMIN_PASSWORD
         sync: false
+      - key: AEGIS_CORS_ORIGINS
+        value: https://aegis-dashboard-cld.pages.dev,https://aegis-responder-pwa.pages.dev
       - key: AEGIS_VALKEY_URL
         sync: false
       - key: AEGIS_TRUSTED_PROXIES

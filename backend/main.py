@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -18,7 +19,7 @@ from backend.auth import (
 )
 from backend.config import get_settings
 from backend.contracts import LoginRequest, Role, TokenResponse, UserClaims
-from backend.database import get_database_backend_name
+from backend.database import get_database_backend_name, get_repository
 from backend.middleware import (
     SecurityHeadersMiddleware,
     SlidingWindowRateLimiter,
@@ -108,8 +109,24 @@ def register_user(
     return record
 
 
+def _ensure_bootstrap_admin() -> None:
+    """Register bootstrap admin when AEGIS_BOOTSTRAP_ADMIN_PASSWORD is configured."""
+    boot_pw = os.getenv("AEGIS_BOOTSTRAP_ADMIN_PASSWORD", "").strip()
+    if not boot_pw:
+        return
+    boot_user = os.getenv("AEGIS_BOOTSTRAP_ADMIN_USER", "admin").strip() or "admin"
+    if boot_user not in _USER_STORE:
+        register_user(
+            user_id="00000000-0000-0000-0000-000000000001",
+            username=boot_user,
+            password=boot_pw,
+            role=Role.admin,
+        )
+
+
 def _ensure_dev_seed_users() -> None:
     """Seed dev-only users for all 5 roles when not running in production."""
+    _ensure_bootstrap_admin()
     settings = get_settings()
     if settings.environment.lower() == "production":
         return
@@ -168,14 +185,25 @@ def health_check() -> dict[str, str]:
 
 
 @app.get("/ready")
-def readiness_check() -> dict[str, str]:
+def readiness_check(response: Response) -> dict[str, str]:
     """Readiness endpoint reporting active deployment mode and subsystem backends."""
     settings = get_settings()
+    try:
+        db_backend = get_database_backend_name()
+    except RuntimeError as exc:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {
+            "status": "not_ready",
+            "deployment_mode": settings.deployment_mode,
+            "environment": settings.environment,
+            "database_backend": "unavailable",
+            "detail": str(exc),
+        }
     return {
         "status": "ready",
         "deployment_mode": settings.deployment_mode,
         "environment": settings.environment,
-        "database_backend": get_database_backend_name(),
+        "database_backend": db_backend,
         "rate_limiter_backend": get_rate_limiter_backend(),
     }
 
@@ -189,6 +217,20 @@ def login(
     """Authenticate user credentials and return a signed HS256 JWT (plus optional HttpOnly cookie)."""
     _ensure_dev_seed_users()
     user = _USER_STORE.get(payload.username)
+    if user is None:
+        try:
+            repo = get_repository()
+            if hasattr(repo, "get_user_credentials"):
+                db_user = repo.get_user_credentials(payload.username)
+                if db_user is not None:
+                    user = UserRecord(
+                        user_id=db_user[0],
+                        username=db_user[1],
+                        role=db_user[2],
+                        password_hash=db_user[3],
+                    )
+        except Exception:
+            pass
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -226,6 +268,43 @@ def logout(response: Response) -> dict[str, str]:
     """Clear the HttpOnly session cookie."""
     response.delete_cookie(key=AUTH_COOKIE_NAME, path="/")
     return {"status": "logged_out"}
+
+
+class CreateUserRequest(BaseModel):
+    """Admin-only user provisioning payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=1)
+    password: str = Field(min_length=8)
+    full_name: str = Field(min_length=1)
+    role: Role
+
+
+@app.post("/api/v1/auth/users", status_code=status.HTTP_201_CREATED)
+def provision_user(
+    payload: CreateUserRequest,
+    current_user: UserClaims = Depends(require_roles(Role.admin)),
+) -> dict[str, str]:
+    """Create or update a user in persistent DB (when Postgres) and active user store."""
+    _ = current_user
+    pw_hash = hash_password(payload.password)
+    uid = f"user-{payload.username}"
+    repo = get_repository()
+    if hasattr(repo, "upsert_user_credentials"):
+        uid = repo.upsert_user_credentials(
+            username=payload.username,
+            full_name=payload.full_name,
+            role=payload.role,
+            password_hash=pw_hash,
+        )
+    _USER_STORE[payload.username] = UserRecord(
+        user_id=uid,
+        username=payload.username,
+        role=payload.role,
+        password_hash=pw_hash,
+    )
+    return {"user_id": uid, "username": payload.username, "role": payload.role.value}
 
 
 @app.get("/api/v1/auth/me", response_model=UserClaims)

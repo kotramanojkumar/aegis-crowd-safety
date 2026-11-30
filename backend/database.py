@@ -1067,12 +1067,11 @@ def _resolve_sqlite_path(db_url: str) -> str:
 
 def get_database_backend_name() -> str:
     """Return active repository backend name ('sqlite', 'postgres', or 'in_memory')."""
-    import os
-
-    db_url = os.getenv("AEGIS_DATABASE_URL", os.getenv("DATABASE_URL", "")).strip()
-    if db_url.startswith("sqlite://"):
+    repo = get_repository()
+    cls_name = type(repo).__name__
+    if "SQLite" in cls_name:
         return "sqlite"
-    if db_url.startswith(("postgresql://", "postgresql+", "postgres://")):
+    if "Postgres" in cls_name:
         return "postgres"
     return "in_memory"
 

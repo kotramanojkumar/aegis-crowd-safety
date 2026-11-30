@@ -3,8 +3,8 @@ import type { WsConnectionStatus, WsEvent } from '../contracts/types';
 import { API_BASE_URL } from './client';
 
 function resolveWsUrl(token: string | null): string {
-  const metaEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
-  const explicitWs = metaEnv?.VITE_WS_URL;
+  const metaEnv = (import.meta as ImportMeta & { env?: Record<string, unknown> }).env;
+  const explicitWs = typeof metaEnv?.VITE_WS_URL === 'string' ? metaEnv.VITE_WS_URL : '';
   let base: string;
   if (explicitWs && explicitWs.trim().length > 0) {
     base = explicitWs.replace(/\/+$/, '');
@@ -15,7 +15,9 @@ function resolveWsUrl(token: string | null): string {
     } else if (httpBase.startsWith('http://')) {
       base = `ws://${httpBase.slice('http://'.length)}/ws/dashboard`;
     } else {
-      base = 'ws://localhost:8000/ws/dashboard';
+      const proto = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const host = typeof window !== 'undefined' ? window.location.host : '';
+      base = `${proto}//${host}/ws/dashboard`;
     }
   }
   if (token) {

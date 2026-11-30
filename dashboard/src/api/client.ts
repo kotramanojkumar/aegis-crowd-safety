@@ -11,10 +11,11 @@ import type {
   Zone,
 } from '../contracts/types';
 
-const metaEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+const metaEnv = (import.meta as ImportMeta & { env?: Record<string, unknown> }).env;
 
 export const API_BASE_URL: string =
-  metaEnv?.VITE_API_BASE_URL?.replace(/\/+$/, '') || 'http://localhost:8000';
+  (typeof metaEnv?.VITE_API_BASE_URL === 'string' && metaEnv.VITE_API_BASE_URL.replace(/\/+$/, '')) ||
+  (metaEnv?.DEV ? 'http://localhost:8000' : '');
 
 export class ApiError extends Error {
   readonly status: number;

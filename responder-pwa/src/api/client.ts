@@ -10,13 +10,15 @@ import type {
 
 interface ViteImportMeta extends ImportMeta {
   readonly env?: {
+    readonly DEV?: boolean;
     readonly VITE_API_BASE_URL?: string;
   };
 }
 
+const metaPwa = (import.meta as ViteImportMeta).env;
 const RAW_BASE_URL =
-  (import.meta as ViteImportMeta).env?.VITE_API_BASE_URL ??
-  'http://localhost:8000';
+  metaPwa?.VITE_API_BASE_URL ??
+  (metaPwa?.DEV ? 'http://localhost:8000' : '');
 
 export const API_BASE_URL = RAW_BASE_URL.replace(/\/+$/, '');
 
