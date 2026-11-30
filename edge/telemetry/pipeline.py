@@ -9,14 +9,19 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 import time
+from typing import Sequence
 
 import psutil
 
 from edge.camera_adapters.base import AdapterHealth, CameraAdapter, FramePacket
 from edge.density import DensityEstimate
+from edge.density.dm_count_onnx import DMCountONNXEstimator
 from edge.detection import DetectionBatch, Detector
 from edge.detection.yolox_onnx import YOLOXNanoDetector
 from edge.fusion import FusedObservation
+from edge.fusion.homography import FruinLOS, HomographyCalibrator, fruin_level_of_service
+from edge.fusion.hybrid_estimator import HybridOccupancyEstimator, HybridOccupancyResult
+from edge.fusion.regime_switcher import RegimeAdaptiveController, RegimeType
 from edge.telemetry import TelemetryEvent, TelemetryPublisher
 from edge.tracking import TrackingBatch
 from edge.tracking.bytetrack import ByteTracker, TripwireCounter
@@ -158,6 +163,9 @@ class PipelineStepResult:
     skipped_frames: int
     in_count: int
     out_count: int
+    regime: RegimeType = "SPARSE"
+    hybrid_result: HybridOccupancyResult | None = None
+    los: FruinLOS | None = None
 
 
 class EdgeVisionPipeline:
@@ -176,6 +184,12 @@ class EdgeVisionPipeline:
         frame_queue: BoundedFrameQueue | None = None,
         zone_id: str = "zone-default",
         zone_area_sqm: float = 25.0,
+        calibrator: HomographyCalibrator | None = None,
+        hybrid_estimator: HybridOccupancyEstimator | None = None,
+        regime_controller: RegimeAdaptiveController | None = None,
+        density_estimator: DMCountONNXEstimator | None = None,
+        roi_polygon: Sequence[tuple[float, float]] | None = None,
+        density_interval_frames: int = 10,
     ) -> None:
         if detector is None:
             if model_path is None:
@@ -183,6 +197,8 @@ class EdgeVisionPipeline:
             detector = YOLOXNanoDetector(model_path)
         if zone_area_sqm <= 0.0:
             raise ValueError("zone_area_sqm must be > 0")
+        if density_interval_frames < 1:
+            raise ValueError("density_interval_frames must be >= 1")
 
         self._camera = camera
         self._detector = detector
@@ -197,7 +213,16 @@ class EdgeVisionPipeline:
         )
         self._zone_id = zone_id
         self._zone_area_sqm = float(zone_area_sqm)
+        self._calibrator = calibrator
+        self._hybrid_estimator = hybrid_estimator
+        self._regime_controller = regime_controller
+        self._density_estimator = density_estimator
+        self._roi_polygon = tuple(roi_polygon) if roi_polygon is not None else None
+        self._density_interval_frames = int(density_interval_frames)
         self._last_step_ns: int | None = None
+        self._frame_index = 0
+        self._prev_in_count = 0
+        self._prev_out_count = 0
 
     @property
     def scheduler(self) -> CPUAwareScheduler:
@@ -258,12 +283,80 @@ class EdgeVisionPipeline:
             is_simulated=frame.is_simulated,
         )
         head_count = len(tracking.tracks)
+        self._frame_index += 1
+        in_delta = in_count - self._prev_in_count
+        out_delta = out_count - self._prev_out_count
+        self._prev_in_count = in_count
+        self._prev_out_count = out_count
+
+        calibrated = (
+            self._calibrator is not None and self._calibrator.is_calibrated
+        )
+        if calibrated and self._roi_polygon is not None:
+            area_m2 = self._calibrator.polygon_area_m2(self._roi_polygon)
+        else:
+            area_m2 = self._zone_area_sqm
+
+        if calibrated:
+            density_per_sqm = self._calibrator.estimate_density_p_m2(
+                head_count, area_m2
+            )
+            los: FruinLOS | None = fruin_level_of_service(density_per_sqm)
+        else:
+            density_per_sqm = head_count / area_m2
+            los = None
+
+        active_regime: RegimeType = "SPARSE"
+        if self._regime_controller is not None:
+            active_regime = self._regime_controller.update(
+                density_per_sqm,
+                inference_ms=inference_ms,
+                timestamp_ns=frame.timestamp_ns,
+            )
+
+        density_snapshot: float | None = None
+        if (
+            self._density_estimator is not None
+            and active_regime == "DENSE"
+            and (
+                self._frame_index == 1
+                or self._frame_index % self._density_interval_frames == 0
+            )
+        ):
+            dm_estimate = self._density_estimator.estimate_frame(
+                frame,
+                area_m2=area_m2,
+                roi_polygon=self._roi_polygon,
+            )
+            density_snapshot = float(dm_estimate.head_count)
+            head_count = dm_estimate.head_count
+            density_per_sqm = dm_estimate.density_per_sqm
+            if calibrated:
+                los = fruin_level_of_service(density_per_sqm)
+
+        hybrid_result: HybridOccupancyResult | None = None
+        if self._hybrid_estimator is not None:
+            hybrid_result = self._hybrid_estimator.step(
+                in_delta=in_delta,
+                out_delta=out_delta,
+                density_snapshot=density_snapshot,
+                timestamp_ns=frame.timestamp_ns,
+            )
+            head_count = int(round(hybrid_result.estimate))
+            if calibrated:
+                density_per_sqm = self._calibrator.estimate_density_p_m2(
+                    hybrid_result.estimate, area_m2
+                )
+                los = fruin_level_of_service(density_per_sqm)
+            else:
+                density_per_sqm = hybrid_result.estimate / area_m2
+
         density = DensityEstimate(
             camera_id=frame.camera_id,
             timestamp_ns=frame.timestamp_ns,
             is_simulated=frame.is_simulated,
             head_count=head_count,
-            density_per_sqm=head_count / self._zone_area_sqm,
+            density_per_sqm=density_per_sqm,
         )
         observation = FusedObservation(
             zone_id=self._zone_id,
@@ -296,6 +389,9 @@ class EdgeVisionPipeline:
             skipped_frames=self._scheduler.skipped_frames,
             in_count=in_count,
             out_count=out_count,
+            regime=active_regime,
+            hybrid_result=hybrid_result,
+            los=los,
         )
 
 

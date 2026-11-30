@@ -28,6 +28,21 @@ export class ApiError extends Error {
   }
 }
 
+export interface CalibrationPoint {
+  image_x: number;
+  image_y: number;
+  ground_x_m: number;
+  ground_y_m: number;
+}
+
+export interface CameraCalibrationResponse {
+  camera_id: string;
+  homography_matrix?: number[][];
+  reprojection_error_m?: number;
+  points_count?: number;
+  calibrated_at?: string;
+}
+
 export class AegisApiClient {
   private token: string | null;
   private readonly baseUrl: string;
@@ -154,6 +169,19 @@ export class AegisApiClient {
     return this.request<Camera>(
       `/api/v1/cameras/${encodeURIComponent(cameraId)}/reconnect`,
       { method: 'POST' },
+    );
+  }
+
+  async calibrateCamera(
+    cameraId: string,
+    points: CalibrationPoint[],
+  ): Promise<CameraCalibrationResponse> {
+    return this.request<CameraCalibrationResponse>(
+      `/api/v1/cameras/${encodeURIComponent(cameraId)}/calibrate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ points }),
+      },
     );
   }
 

@@ -128,6 +128,8 @@ class CameraRecord(BaseModel):
     is_active: bool = True
     health_status: str = Field(default="healthy")
     last_heartbeat_at: datetime | None = None
+    homography_matrix: list[list[float]] | None = None
+    is_calibrated: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -272,6 +274,12 @@ class AegisRepository(Protocol):
         *,
         health_status: str,
         is_active: bool | None = None,
+    ) -> CameraRecord: ...
+    def set_camera_calibration(
+        self,
+        camera_id: str,
+        *,
+        homography_matrix: list[list[float]],
     ) -> CameraRecord: ...
     def delete_camera(self, camera_id: str) -> bool: ...
 
@@ -674,6 +682,28 @@ class InMemoryAegisRepository:
             if is_active is not None:
                 updates["is_active"] = is_active
             updated = cam.model_copy(update=updates)
+            self._cameras[camera_id] = updated
+            return updated.model_copy(deep=True)
+
+    def set_camera_calibration(
+        self,
+        camera_id: str,
+        *,
+        homography_matrix: list[list[float]],
+    ) -> CameraRecord:
+        """Persist a 3x3 homography matrix and mark the camera as calibrated."""
+        with self._lock:
+            cam = self._cameras.get(camera_id)
+            if cam is None:
+                raise EntityNotFoundError(f"Camera '{camera_id}' not found.")
+            now = _utc_now()
+            updated = cam.model_copy(
+                update={
+                    "homography_matrix": [list(row) for row in homography_matrix],
+                    "is_calibrated": True,
+                    "updated_at": now,
+                }
+            )
             self._cameras[camera_id] = updated
             return updated.model_copy(deep=True)
 

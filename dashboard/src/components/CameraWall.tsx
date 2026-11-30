@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import {
   Camera as CameraIcon,
+  Crosshair,
   Plus,
   RefreshCw,
   Trash2,
   Video,
   WifiOff,
 } from 'lucide-react';
+import { CalibrationModal } from './CalibrationModal';
 import type {
   Camera,
   CameraRegisterRequest,
@@ -40,6 +42,7 @@ export function CameraWall({
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [calibratingCamera, setCalibratingCamera] = useState<Camera | null>(null);
 
   const visibleCameras = cameras.slice(0, layout);
 
@@ -313,6 +316,16 @@ export function CameraWall({
                         type="button"
                         className="btn btn-sm"
                         disabled={isBusy}
+                        onClick={() => setCalibratingCamera(cam)}
+                        title="Calibrate camera homography"
+                      >
+                        <Crosshair size={12} />
+                        <span>Calibrate</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={isBusy}
                         onClick={() =>
                           handleAction(cam.camera_id, () => onReconnectCamera(cam.camera_id))
                         }
@@ -340,6 +353,13 @@ export function CameraWall({
           </div>
         )}
       </div>
+
+      {calibratingCamera && (
+        <CalibrationModal
+          camera={calibratingCamera}
+          onClose={() => setCalibratingCamera(null)}
+        />
+      )}
     </section>
   );
 }

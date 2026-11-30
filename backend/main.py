@@ -25,6 +25,7 @@ from backend.routes import (
     responders_router,
     zones_router,
 )
+from backend.routes.calibration import router as calibration_router
 from backend.telemetry_ingest import router as telemetry_router
 from backend.ws import router as ws_router
 
@@ -132,6 +133,7 @@ app.include_router(pairing_router)
 app.include_router(telemetry_router)
 app.include_router(zones_router)
 app.include_router(cameras_router)
+app.include_router(calibration_router)
 app.include_router(incidents_router)
 app.include_router(responders_router)
 app.include_router(analytics_router)
