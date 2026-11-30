@@ -1,0 +1,2 @@
+# Phase 1 Edge & Camera Integration dependencies (stdlib-only core contracts)
+pytest>=8.0.0

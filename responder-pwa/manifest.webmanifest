@@ -1,0 +1,9 @@
+{
+  "name": "Aegis Crowd Safety Responder",
+  "short_name": "Aegis Responder",
+  "description": "Field responder PWA for Aegis Crowd Safety incident dispatch and telemetry.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a"
+}

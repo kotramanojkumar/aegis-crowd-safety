@@ -1,0 +1,74 @@
+# Aegis Crowd Safety — Local Infrastructure Stack
+#
+# NOTE (Windows Native Execution):
+#   `/edge` (Python USB webcam / phone LAN HTTPS ingest) and `mediamtx.exe` MUST run
+#   natively on Windows rather than inside Docker containers. Docker Desktop on Windows
+#   (WSL2) does not natively expose USB UVC webcams without usbipd-win workarounds.
+#   All video frames remain strictly in RAM on the native edge process (0s disk persistence).
+#
+# Usage:
+#   cp infra/.env.example infra/.env
+#   docker compose -f infra/docker-compose.yml --env-file infra/.env up -d
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: aegis-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aegis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_LOCAL_DEV_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-aegis_crowd_safety}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aegis} -d ${POSTGRES_DB:-aegis_crowd_safety}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - aegis-net
+
+  valkey:
+    # Valkey 8 is licensed under BSD-3-Clause (chosen over RSALv2/SSPLv1 Redis; see docs/DECISIONS.md ADR-004).
+    image: valkey/valkey:8-alpine
+    container_name: aegis-valkey
+    restart: unless-stopped
+    ports:
+      - "${VALKEY_PORT:-6379}:6379"
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - aegis-net
+
+  osrm:
+    # OSRM is licensed under BSD-2-Clause.
+    # Pre-process your OSM PBF extract with the pedestrian `foot.lua` profile before starting:
+    #   docker run --rm -t -v "${PWD}/infra/osrm-data:/data" osrm/osrm-backend osrm-extract -p /opt/foot.lua /data/region-latest.osm.pbf
+    #   docker run --rm -t -v "${PWD}/infra/osrm-data:/data" osrm/osrm-backend osrm-partition /data/region-latest.osrm
+    #   docker run --rm -t -v "${PWD}/infra/osrm-data:/data" osrm/osrm-backend osrm-customize /data/region-latest.osrm
+    image: osrm/osrm-backend:latest
+    container_name: aegis-osrm
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld /data/${OSRM_MAP_FILE:-region-latest.osrm}
+    ports:
+      - "${OSRM_PORT:-5000}:5000"
+    volumes:
+      - ${OSRM_DATA_DIR:-./osrm-data}:/data:ro
+    networks:
+      - aegis-net
+
+volumes:
+  postgres_data:
+  valkey_data:
+
+networks:
+  aegis-net:
+    driver: bridge
