@@ -12,29 +12,29 @@ export interface VenueMapProps {
   onLocationResolved?: (coords: { lat: number; lon: number }) => void;
 }
 
-type MapStyleId = 'street' | 'satellite' | 'dark';
+type MapStyleId = 'street' | 'satellite' | 'esri_street';
 
 const MAP_STYLES: Record<
   MapStyleId,
   { label: string; url: string; attribution: string; maxZoom: number }
 > = {
-  street: {
+  esri_street: {
     label: 'Clean Street',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 20,
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri',
+    maxZoom: 19,
+  },
+  street: {
+    label: 'OpenStreetMap',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
   },
   satellite: {
     label: 'Satellite',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
+    attribution: 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics',
     maxZoom: 19,
-  },
-  dark: {
-    label: 'Tactical Dark',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 20,
   },
 };
 
@@ -80,7 +80,7 @@ export function VenueMap({
   const boundsRef = useRef<L.LatLngBounds | null>(null);
   const hasFittedRef = useRef(false);
 
-  const [mapStyle, setMapStyle] = useState<MapStyleId>('street');
+  const [mapStyle, setMapStyle] = useState<MapStyleId>('esri_street');
   const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
@@ -129,7 +129,7 @@ export function VenueMap({
       zoomControl: true,
     });
 
-    const initialStyle = MAP_STYLES.street;
+    const initialStyle = MAP_STYLES.esri_street;
     const tiles = L.tileLayer(initialStyle.url, {
       attribution: initialStyle.attribution,
       maxZoom: initialStyle.maxZoom,
