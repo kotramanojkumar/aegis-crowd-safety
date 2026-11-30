@@ -502,6 +502,8 @@ class SQLiteAegisRepository:
         incident_id: str,
         *,
         target_status: IncidentStatus,
+        actor_id: str | None = None,
+        responder_id: str | None = None,
         assigned_responder_id: str | None = None,
     ) -> IncidentRecord:
         inc = self.get_incident(incident_id)
@@ -511,15 +513,23 @@ class SQLiteAegisRepository:
                 f"Invalid incident transition: {inc.status.value} -> {target_status.value}"
             )
         now = _utc_now()
-        new_resp = assigned_responder_id if assigned_responder_id is not None else inc.assigned_responder_id
+        eff_resp = responder_id if responder_id is not None else assigned_responder_id
+        new_resp = eff_resp if eff_resp is not None else inc.assigned_responder_id
+        ack_by = actor_id if target_status == IncidentStatus.Acknowledged else inc.acknowledged_by
+        ack_at = now if target_status == IncidentStatus.Acknowledged else inc.acknowledged_at
+        assigned_at = now if target_status == IncidentStatus.Assigned else inc.assigned_at
         resolved_at = now if target_status == IncidentStatus.Resolved else inc.resolved_at
         with self._lock, self._connect() as conn:
             conn.execute(
                 """
-                UPDATE incidents SET status=?, assigned_responder_id=?, updated_at=?, resolved_at=?
+                UPDATE incidents SET status=?, assigned_responder_id=?, acknowledged_by=?,
+                       acknowledged_at=?, assigned_at=?, updated_at=?, resolved_at=?
                 WHERE id=?
                 """,
-                (target_status.value, new_resp, _iso(now), _iso(resolved_at), inc.id),
+                (
+                    target_status.value, new_resp, ack_by,
+                    _iso(ack_at), _iso(assigned_at), _iso(now), _iso(resolved_at), inc.id,
+                ),
             )
             conn.commit()
         return self.get_incident(inc.id)

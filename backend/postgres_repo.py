@@ -165,10 +165,11 @@ class PostgresPostGISRepository:
         area_m2: float,
         polygon: list[list[float]] | None = None,
         is_simulated: bool = False,
+        zone_id: str | None = None,
     ) -> ZoneRecord:
         zt = zone_type.value if isinstance(zone_type, ZoneType) else ZoneType(zone_type).value
         wkt = _polygon_to_wkt(polygon or [])
-        zid = str(uuid.uuid4())
+        zid = zone_id or str(uuid.uuid4())
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT 1 FROM zones WHERE code = %s", (code,))
             if cur.fetchone():
@@ -302,14 +303,15 @@ class PostgresPostGISRepository:
         zone_id: str,
         code: str,
         name: str,
-        source_type: SourceType | str,
-        source_uri: str,
         lat: float,
         lon: float,
+        source_type: SourceType | str,
+        source_uri: str,
         is_simulated: bool = False,
+        camera_id: str | None = None,
     ) -> CameraRecord:
         z = self.get_zone(zone_id)
-        cid = str(uuid.uuid4())
+        cid = camera_id or str(uuid.uuid4())
         st = source_type.value if isinstance(source_type, SourceType) else SourceType(source_type).value
         redacted = redact_source_uri(source_uri)
         with self._connect() as conn, conn.cursor() as cur:
@@ -390,18 +392,29 @@ class PostgresPostGISRepository:
             updated_at=row[14],
         )
 
-    def list_incidents(self, status_filter: IncidentStatus | None = None) -> list[IncidentRecord]:
+    def list_incidents(
+        self,
+        *,
+        status: IncidentStatus | None = None,
+        zone_id: str | None = None,
+    ) -> list[IncidentRecord]:
         with self._connect() as conn, conn.cursor() as cur:
+            clauses: list[str] = []
+            params: list[Any] = []
+            if status is not None:
+                clauses.append("status = %s")
+                params.append(status.value)
+            if zone_id is not None:
+                clauses.append("zone_id::text = %s")
+                params.append(zone_id)
+            where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
             sql = (
                 "SELECT id::text, zone_id::text, status, severity, title, description, "
                 "ST_Y(location), ST_X(location), assigned_responder_id::text, "
                 "acknowledged_by, acknowledged_at, assigned_at, resolved_at, created_at, updated_at "
-                "FROM incidents "
+                f"FROM incidents {where}ORDER BY created_at DESC"
             )
-            if status_filter is not None:
-                cur.execute(sql + "WHERE status = %s ORDER BY created_at DESC", (status_filter.value,))
-            else:
-                cur.execute(sql + "ORDER BY created_at DESC")
+            cur.execute(sql, tuple(params))
             rows = cur.fetchall()
         return [self._row_to_incident(r) for r in rows]
 
@@ -452,6 +465,8 @@ class PostgresPostGISRepository:
         incident_id: str,
         *,
         target_status: IncidentStatus,
+        actor_id: str | None = None,
+        responder_id: str | None = None,
         assigned_responder_id: str | None = None,
     ) -> IncidentRecord:
         inc = self.get_incident(incident_id)
@@ -460,13 +475,19 @@ class PostgresPostGISRepository:
             raise InvalidStateTransitionError(
                 f"Invalid incident transition: {inc.status.value} -> {target_status.value}"
             )
-        new_resp = assigned_responder_id if assigned_responder_id is not None else inc.assigned_responder_id
-        resolved_at = _utc_now() if target_status == IncidentStatus.Resolved else inc.resolved_at
+        eff_resp = responder_id if responder_id is not None else assigned_responder_id
+        new_resp = eff_resp if eff_resp is not None else inc.assigned_responder_id
+        now = _utc_now()
+        ack_by = actor_id if target_status == IncidentStatus.Acknowledged else inc.acknowledged_by
+        ack_at = now if target_status == IncidentStatus.Acknowledged else inc.acknowledged_at
+        assigned_at = now if target_status == IncidentStatus.Assigned else inc.assigned_at
+        resolved_at = now if target_status == IncidentStatus.Resolved else inc.resolved_at
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
-                "UPDATE incidents SET status=%s, assigned_responder_id=%s::uuid, resolved_at=%s, updated_at=NOW() "
+                "UPDATE incidents SET status=%s, assigned_responder_id=%s::uuid, "
+                "acknowledged_by=%s, acknowledged_at=%s, assigned_at=%s, resolved_at=%s, updated_at=NOW() "
                 "WHERE id=%s::uuid",
-                (target_status.value, new_resp, resolved_at, inc.id),
+                (target_status.value, new_resp, ack_by, ack_at, assigned_at, resolved_at, inc.id),
             )
             conn.commit()
         return self.get_incident(inc.id)
@@ -520,19 +541,30 @@ class PostgresPostGISRepository:
         username: str,
         full_name: str,
         role: Role | str,
+        gps_consent: bool = False,
+        lat: float | None = None,
+        lon: float | None = None,
         is_available: bool = False,
+        responder_id: str | None = None,
     ) -> ResponderRecord:
-        rid = str(uuid.uuid4())
+        rid = responder_id or str(uuid.uuid4())
         r_val = role.value if isinstance(role, Role) else Role(role).value
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT 1 FROM responders WHERE username = %s", (username,))
             if cur.fetchone():
                 raise DuplicateEntityError(f"Responder username already exists: {username}")
-            cur.execute(
-                "INSERT INTO responders (id, username, full_name, role, password_hash) "
-                "VALUES (%s::uuid, %s, %s, %s, %s)",
-                (rid, username, full_name, r_val, "external-managed"),
-            )
+            if gps_consent and lat is not None and lon is not None:
+                cur.execute(
+                    "INSERT INTO responders (id, username, full_name, role, password_hash, gps_consent, location, location_updated_at) "
+                    "VALUES (%s::uuid, %s, %s, %s, %s, TRUE, ST_SetSRID(ST_MakePoint(%s, %s), 4326), NOW())",
+                    (rid, username, full_name, r_val, "external-managed", lon, lat),
+                )
+            else:
+                cur.execute(
+                    "INSERT INTO responders (id, username, full_name, role, password_hash, gps_consent) "
+                    "VALUES (%s::uuid, %s, %s, %s, %s, FALSE)",
+                    (rid, username, full_name, r_val, "external-managed"),
+                )
             cur.execute(
                 "INSERT INTO responder_availability (responder_id, is_available) VALUES (%s::uuid, %s)",
                 (rid, is_available),
