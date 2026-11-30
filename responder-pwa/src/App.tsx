@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   AlertTriangle,
+  Bell,
   CheckCircle2,
   Clock,
   LocateFixed,
@@ -14,6 +15,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   UserCheck,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import {
   API_BASE_URL,
@@ -36,6 +39,12 @@ import type {
   ResponderProfile,
   UserClaims,
 } from './contracts/types';
+import {
+  enqueueOfflineAction,
+  flushOfflineQueue,
+  getPendingActions,
+} from './offline/queue';
+import type { OfflineAction, OfflineActionHandlers } from './offline/queue';
 
 const STALE_THRESHOLD_SECONDS = 60;
 const INCIDENT_POLL_INTERVAL_MS = 5000;
@@ -133,6 +142,22 @@ export function App() {
   // Global error / status banner
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  // Offline queue & Web Push state (Phase 5)
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [pendingActions, setPendingActions] = useState<OfflineAction[]>(() =>
+    getPendingActions(),
+  );
+  const [syncingQueue, setSyncingQueue] = useState(false);
+  const [pushPermission, setPushPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported',
+  );
 
   const watchIdRef = useRef<number | null>(null);
   const gpsConsentRef = useRef<boolean>(false);
@@ -242,6 +267,103 @@ export function App() {
     [handleApiError],
   );
 
+  const offlineHandlers = useMemo<OfflineActionHandlers>(
+    () => ({
+      ack: (action, activeToken) =>
+        acknowledgeIncident(action.target_id, activeToken),
+      resolve: (action, activeToken) =>
+        resolveIncident(action.target_id, activeToken),
+      availability: (action, activeToken) =>
+        updateResponderAvailability(
+          action.target_id,
+          Boolean(action.payload.available),
+          activeToken,
+        ),
+    }),
+    [],
+  );
+
+  const handleSyncNow = useCallback(
+    async (explicitToken?: string) => {
+      const activeToken = explicitToken ?? token;
+      if (!activeToken || syncingQueue) {
+        return;
+      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setErrorBanner(
+          'Offline: queued actions will automatically sync when connectivity returns.',
+        );
+        return;
+      }
+      setSyncingQueue(true);
+      try {
+        const result = await flushOfflineQueue(activeToken, offlineHandlers);
+        setPendingActions(result.remaining);
+        if (result.succeeded > 0) {
+          await Promise.allSettled([
+            refreshIncidents(activeToken),
+            loadSessionAndProfile(activeToken),
+          ]);
+        }
+        if (result.failed > 0 && result.lastError) {
+          setErrorBanner(
+            `Synced ${result.succeeded} action(s); ${result.failed} failed: ${result.lastError}`,
+          );
+        }
+      } finally {
+        setSyncingQueue(false);
+      }
+    },
+    [
+      token,
+      syncingQueue,
+      offlineHandlers,
+      refreshIncidents,
+      loadSessionAndProfile,
+    ],
+  );
+
+  const handleRequestPushPermission = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setPushPermission('unsupported');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      setPushPermission(perm);
+    } catch {
+      setPushPermission(Notification.permission);
+    }
+  };
+
+  // Register Service Worker for Web Push notifications
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {
+        // Ignore registration errors in environments without SW support.
+      });
+    }
+  }, []);
+
+  // Track online/offline status and auto-flush queue on reconnect
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      if (token) {
+        void handleSyncNow(token);
+      }
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [token, handleSyncNow]);
+
   // Bootstrap existing token on mount
   useEffect(() => {
     if (!token) {
@@ -311,8 +433,20 @@ export function App() {
       return;
     }
     setErrorBanner(null);
-    setAvailabilityBusy(true);
     const nextAvailable = !available;
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      enqueueOfflineAction({
+        action_type: 'availability',
+        target_id: responderId,
+        payload: { available: nextAvailable },
+      });
+      setPendingActions(getPendingActions());
+      setAvailable(nextAvailable);
+      return;
+    }
+
+    setAvailabilityBusy(true);
     try {
       const updated = await updateResponderAvailability(
         responderId,
@@ -322,7 +456,18 @@ export function App() {
       setResponder(updated);
       setAvailable(updated.available);
     } catch (err) {
-      handleApiError(err, 'Failed to update availability.');
+      if (!(err instanceof ApiError)) {
+        enqueueOfflineAction({
+          action_type: 'availability',
+          target_id: responderId,
+          payload: { available: nextAvailable },
+        });
+        setPendingActions(getPendingActions());
+        setAvailable(nextAvailable);
+        setErrorBanner('Network unavailable: availability update queued for sync.');
+      } else {
+        handleApiError(err, 'Failed to update availability.');
+      }
     } finally {
       setAvailabilityBusy(false);
     }
@@ -465,6 +610,18 @@ export function App() {
       return;
     }
     setErrorBanner(null);
+    const queueActionType = action === 'acknowledge' ? 'ack' : 'resolve';
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      enqueueOfflineAction({
+        action_type: queueActionType,
+        target_id: incidentId,
+        payload: {},
+      });
+      setPendingActions(getPendingActions());
+      return;
+    }
+
     setBusyIncidentIds((prev) => ({ ...prev, [incidentId]: true }));
     try {
       const updated =
@@ -475,7 +632,19 @@ export function App() {
         prev.map((item) => (item.incident_id === incidentId ? updated : item)),
       );
     } catch (err) {
-      handleApiError(err, `Failed to ${action} incident.`);
+      if (!(err instanceof ApiError)) {
+        enqueueOfflineAction({
+          action_type: queueActionType,
+          target_id: incidentId,
+          payload: {},
+        });
+        setPendingActions(getPendingActions());
+        setErrorBanner(
+          `Network unavailable: ${action} action queued for sync.`,
+        );
+      } else {
+        handleApiError(err, `Failed to ${action} incident.`);
+      }
     } finally {
       setBusyIncidentIds((prev) => ({ ...prev, [incidentId]: false }));
     }
@@ -594,18 +763,113 @@ export function App() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => handleSignOut()}
-          style={styles.iconButton}
-          aria-label="Sign out"
-          title="Sign out"
-        >
-          <LogOut size={18} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span
+            aria-label={isOnline ? 'Network status: Online' : 'Network status: Offline'}
+            style={{
+              ...styles.pill,
+              gap: 5,
+              backgroundColor: isOnline ? '#064e3b' : '#7f1d1d',
+              color: isOnline ? '#a7f3d0' : '#fecaca',
+            }}
+          >
+            {isOnline ? <Wifi size={12} /> : <WifiOff size={12} />}
+            {isOnline ? 'ONLINE' : 'OFFLINE'}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => handleSignOut()}
+            style={styles.iconButton}
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <LogOut size={18} />
+          </button>
+        </div>
       </header>
 
       <main style={styles.main}>
+        {/* Offline Queue & Web Push Status Card */}
+        <section style={styles.card} aria-label="Connectivity and Notifications">
+          <div style={styles.rowBetween}>
+            <div style={styles.rowInline}>
+              <RefreshCw
+                size={16}
+                color={pendingActions.length > 0 ? '#fbbf24' : '#34d399'}
+              />
+              <span style={{ fontSize: 13, fontWeight: 700 }}>
+                Pending Sync ({pendingActions.length})
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={syncingQueue || pendingActions.length === 0 || !isOnline}
+              onClick={() => void handleSyncNow()}
+              style={{
+                ...styles.secondaryButton,
+                minHeight: 34,
+                padding: '6px 12px',
+                fontSize: 12,
+                opacity:
+                  syncingQueue || pendingActions.length === 0 || !isOnline
+                    ? 0.5
+                    : 1,
+              }}
+            >
+              {syncingQueue ? 'Syncing...' : 'Sync Now'}
+            </button>
+          </div>
+
+          <div
+            style={{
+              ...styles.rowBetween,
+              borderTop: '1px solid #1e293b',
+              paddingTop: 10,
+            }}
+          >
+            <div style={styles.detailLabel}>
+              <Bell size={14} />
+              <span>Web Push Permission</span>
+            </div>
+            <div style={styles.rowInline}>
+              <span
+                style={{
+                  ...styles.pill,
+                  backgroundColor:
+                    pushPermission === 'granted'
+                      ? '#064e3b'
+                      : pushPermission === 'denied'
+                        ? '#7f1d1d'
+                        : '#1e293b',
+                  color:
+                    pushPermission === 'granted'
+                      ? '#a7f3d0'
+                      : pushPermission === 'denied'
+                        ? '#fecaca'
+                        : '#cbd5e1',
+                }}
+              >
+                {pushPermission.toUpperCase()}
+              </span>
+              {pushPermission === 'default' && (
+                <button
+                  type="button"
+                  onClick={() => void handleRequestPushPermission()}
+                  style={{
+                    ...styles.secondaryButton,
+                    minHeight: 30,
+                    padding: '4px 10px',
+                    fontSize: 11,
+                  }}
+                >
+                  Enable
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
         {errorBanner && (
           <div role="alert" style={styles.errorBanner}>
             <AlertTriangle size={16} style={{ flexShrink: 0 }} />
