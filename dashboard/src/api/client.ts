@@ -66,7 +66,7 @@ export class AegisApiClient {
     if (!headers.has('Content-Type') && init.body) {
       headers.set('Content-Type', 'application/json');
     }
-    if (this.token) {
+    if (this.token && !headers.has('Authorization')) {
       headers.set('Authorization', `Bearer ${this.token}`);
     }
 

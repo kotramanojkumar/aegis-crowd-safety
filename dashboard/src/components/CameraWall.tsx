@@ -86,19 +86,15 @@ export function CameraWall({
       (c) =>
         c.status === 'connected' &&
         (c.source_type === 'PHONE' || c.source_type === 'USB') &&
-        c.camera_id !== localCamId,
+        c.camera_id !== localCamId &&
+        !failedLiveIds[c.camera_id],
     );
     if (!hasConnectedLive) return;
-    let tickCount = 0;
     const id = window.setInterval(() => {
-      tickCount += 1;
       setLiveTick((t) => t + 1);
-      if (tickCount % 8 === 0) {
-        setFailedLiveIds({});
-      }
     }, 650);
     return () => window.clearInterval(id);
-  }, [cameras, localCamId]);
+  }, [cameras, localCamId, failedLiveIds]);
 
   useEffect(() => {
     if (localCamId && localVideoRef.current && localStreamRef.current) {
