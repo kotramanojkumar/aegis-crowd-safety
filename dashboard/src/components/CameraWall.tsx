@@ -512,56 +512,112 @@ export function CameraWall({
                     </div>
                   </div>
 
-                  {/* Live RAM preview (when active) + telemetry viewport */}
-                  {(localCamId === cam.camera_id ||
-                    (cam.status === 'connected' && !failedLiveIds[cam.camera_id])) && (
-                    <div
-                      style={{
-                        position: 'relative',
-                        backgroundColor: '#05080D',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-sm)',
-                        overflow: 'hidden',
-                        aspectRatio: '16 / 9',
-                      }}
-                    >
-                      {localCamId === cam.camera_id ? (
-                        <>
-                          <video
-                            ref={localVideoRef}
-                            playsInline
-                            muted
-                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                          />
-                          <canvas ref={localCanvasRef} style={{ display: 'none' }} />
-                        </>
-                      ) : (
+                  {/* Live video viewport (Local PC webcam / Phone stream / IP CCTV / Simulated) */}
+                  <div
+                    style={{
+                      position: 'relative',
+                      backgroundColor: '#05080D',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 'var(--radius-sm)',
+                      overflow: 'hidden',
+                      aspectRatio: '16 / 9',
+                    }}
+                  >
+                    {localCamId === cam.camera_id ? (
+                      <>
+                        <video
+                          ref={localVideoRef}
+                          playsInline
+                          muted
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                        <canvas ref={localCanvasRef} style={{ display: 'none' }} />
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: 6,
+                            left: 6,
+                            background: 'rgba(16, 185, 129, 0.9)',
+                            color: '#051B11',
+                            fontSize: 10,
+                            fontWeight: 700,
+                            padding: '2px 6px',
+                            borderRadius: 4,
+                          }}
+                        >
+                          LIVE WEBCAM
+                        </span>
+                      </>
+                    ) : (
+                      <>
                         <img
                           src={apiClient.getLiveFrameUrl(cam.camera_id, liveTick)}
                           alt={`Live feed for ${cam.name}`}
                           onError={() =>
                             setFailedLiveIds((prev) => ({ ...prev, [cam.camera_id]: true }))
                           }
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          onLoad={() =>
+                            setFailedLiveIds((prev) => {
+                              if (!prev[cam.camera_id]) return prev;
+                              const next = { ...prev };
+                              delete next[cam.camera_id];
+                              return next;
+                            })
+                          }
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'cover',
+                            display: failedLiveIds[cam.camera_id] ? 'none' : 'block',
+                          }}
                         />
-                      )}
-                      <span
-                        style={{
-                          position: 'absolute',
-                          top: 6,
-                          left: 6,
-                          background: 'rgba(16, 185, 129, 0.9)',
-                          color: '#051B11',
-                          fontSize: 10,
-                          fontWeight: 700,
-                          padding: '2px 6px',
-                          borderRadius: 4,
-                        }}
-                      >
-                        LIVE
-                      </span>
-                    </div>
-                  )}
+                        {failedLiveIds[cam.camera_id] && (
+                          <div
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 6,
+                              color: 'var(--text-muted)',
+                              fontSize: 11,
+                              padding: 12,
+                              textAlign: 'center',
+                            }}
+                          >
+                            <Video size={22} color="var(--border-strong)" />
+                            <div>{cam.name}</div>
+                            <div style={{ fontSize: 10 }}>
+                              {cam.source_type === 'PHONE'
+                                ? 'Waiting for phone frames…'
+                                : cam.source_type === 'USB'
+                                  ? 'Awaiting USB stream…'
+                                  : 'Awaiting feed stream…'}
+                            </div>
+                          </div>
+                        )}
+                        {!failedLiveIds[cam.camera_id] && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: 6,
+                              left: 6,
+                              background: 'rgba(16, 185, 129, 0.9)',
+                              color: '#051B11',
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: '2px 6px',
+                              borderRadius: 4,
+                            }}
+                          >
+                            LIVE
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
 
                   <div
                     style={{

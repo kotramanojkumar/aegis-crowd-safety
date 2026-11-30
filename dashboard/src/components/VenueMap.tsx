@@ -12,28 +12,34 @@ export interface VenueMapProps {
   onLocationResolved?: (coords: { lat: number; lon: number }) => void;
 }
 
-type MapStyleId = 'street' | 'satellite' | 'esri_street';
+type MapStyleId = 'esri_street' | 'street' | 'satellite' | 'topo';
 
 const MAP_STYLES: Record<
   MapStyleId,
   { label: string; url: string; attribution: string; maxZoom: number }
 > = {
   esri_street: {
-    label: 'Clean Street',
+    label: '2D Clean Street',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri',
+    maxZoom: 19,
+  },
+  satellite: {
+    label: '3D/Satellite View',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics',
+    maxZoom: 19,
+  },
+  topo: {
+    label: 'Topographic (3D Relief)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; USGS, Intermap, Esri Japan',
     maxZoom: 19,
   },
   street: {
     label: 'OpenStreetMap',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19,
-  },
-  satellite: {
-    label: 'Satellite',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics',
     maxZoom: 19,
   },
 };
