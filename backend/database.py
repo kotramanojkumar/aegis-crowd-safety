@@ -1037,88 +1037,24 @@ def _import_psycopg() -> Any:
 
 
 def apply_migrations(dsn: str, migrations_dir: Path | None = None) -> None:
-    """Execute initial PostgreSQL + PostGIS migrations using psycopg."""
+    """Execute all ordered PostgreSQL + PostGIS SQL migrations using psycopg."""
     psycopg = _import_psycopg()
-    sql_path = (migrations_dir or DEFAULT_MIGRATIONS_DIR) / "001_initial_schema.sql"
-    if not sql_path.exists():
-        raise FileNotFoundError(f"Migration file not found: {sql_path}")
-    sql_text = sql_path.read_text(encoding="utf-8")
+    target_dir = migrations_dir or DEFAULT_MIGRATIONS_DIR
+    sql_files = sorted(target_dir.glob("*.sql"))
+    if not sql_files:
+        raise FileNotFoundError(f"No SQL migration files found in: {target_dir}")
     try:
         with psycopg.connect(dsn) as conn, conn.cursor() as cur:
-            cur.execute(sql_text)
+            for sql_path in sql_files:
+                cur.execute(sql_path.read_text(encoding="utf-8"))
             conn.commit()
     except Exception as exc:
         raise RuntimeError(f"Failed to apply PostgreSQL+PostGIS migrations: {exc}") from exc
 
 
-class PostgresPostGISRepository:
-    """PostgreSQL + PostGIS repository adapter using psycopg."""
-
-    def __init__(self, dsn: str) -> None:
-        self._dsn = dsn
-        self._psycopg = _import_psycopg()
-
-    def _connect(self) -> Any:
-        try:
-            return self._psycopg.connect(self._dsn)
-        except Exception as exc:
-            raise RuntimeError(f"Unable to connect to PostgreSQL+PostGIS: {exc}") from exc
-
-    def list_zones(self) -> list[ZoneRecord]:
-        with self._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                "SELECT id::text, code, name, zone_type, capacity, area_m2, created_at, updated_at "
-                "FROM zones ORDER BY created_at ASC"
-            )
-            rows = cur.fetchall()
-        return [
-            ZoneRecord(
-                id=row[0],
-                code=row[1],
-                name=row[2],
-                zone_type=ZoneType(row[3]),
-                capacity=row[4],
-                area_m2=row[5],
-                created_at=row[6],
-                updated_at=row[7],
-            )
-            for row in rows
-        ]
-
-    def append_audit_log(
-        self,
-        *,
-        actor_id: str | None,
-        actor_role: str | None,
-        action: str,
-        resource_type: str,
-        resource_id: str | None = None,
-        details: dict[str, Any] | None = None,
-    ) -> AuditLogRecord:
-        import json
-
-        with self._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO audit_logs (actor_id, actor_role, action, resource_type, resource_id, details) "
-                "VALUES (%s, %s, %s, %s, %s, %s::jsonb) RETURNING id, created_at",
-                (actor_id, actor_role, action, resource_type, resource_id, json.dumps(details or {})),
-            )
-            row = cur.fetchone()
-            conn.commit()
-        return AuditLogRecord(
-            id=int(row[0]),
-            actor_id=actor_id,
-            actor_role=actor_role,
-            action=action,
-            resource_type=resource_type,
-            resource_id=resource_id,
-            details=dict(details or {}),
-            created_at=row[1],
-        )
-
-
 _DEFAULT_REPOSITORY = InMemoryAegisRepository()
 _SQLITE_REPOS: dict[str, Any] = {}
+_POSTGRES_REPOS: dict[str, Any] = {}
 
 
 def _resolve_sqlite_path(db_url: str) -> str:
@@ -1131,17 +1067,22 @@ def _resolve_sqlite_path(db_url: str) -> str:
 
 def get_database_backend_name() -> str:
     """Return active repository backend name ('sqlite', 'postgres', or 'in_memory')."""
-    repo = get_repository()
-    cls_name = type(repo).__name__
-    if "SQLite" in cls_name:
+    import os
+
+    db_url = os.getenv("AEGIS_DATABASE_URL", os.getenv("DATABASE_URL", "")).strip()
+    if db_url.startswith("sqlite://"):
         return "sqlite"
-    if "Postgres" in cls_name:
+    if db_url.startswith(("postgresql://", "postgresql+", "postgres://")):
         return "postgres"
     return "in_memory"
 
 
 def get_repository() -> Any:
-    """Return the configured repository instance (SQLite local, Postgres cloud, or in-memory)."""
+    """Return the configured repository instance (SQLite local, Postgres cloud, or in-memory).
+
+    When a PostgreSQL DSN is configured, this fails safely if `psycopg` or the
+    database is unavailable rather than silently falling back to in-memory storage.
+    """
     import os
 
     db_url = os.getenv("AEGIS_DATABASE_URL", os.getenv("DATABASE_URL", "")).strip()
@@ -1153,12 +1094,16 @@ def get_repository() -> Any:
             _SQLITE_REPOS[path] = SQLiteAegisRepository(path)
         return _SQLITE_REPOS[path]
 
-    if os.getenv("PYTEST_CURRENT_TEST") or not db_url or db_url.startswith("memory://"):
-        return _DEFAULT_REPOSITORY
+    if db_url.startswith(("postgresql://", "postgresql+", "postgres://")):
+        from backend.postgres_repo import PostgresPostGISRepository
 
-    # Default local fallback when no PostgreSQL DSN is explicitly wired
-    if db_url.startswith("postgresql"):
-        # PostgresPostGISRepository is available for explicit PostGIS operations;
-        # full 25-method CRUD parity is provided by SQLiteAegisRepository / InMemoryAegisRepository.
-        return _DEFAULT_REPOSITORY
+        if db_url not in _POSTGRES_REPOS:
+            _POSTGRES_REPOS[db_url] = PostgresPostGISRepository(db_url)
+        return _POSTGRES_REPOS[db_url]
+
+    env = os.getenv("AEGIS_ENV", os.getenv("ENVIRONMENT", "development")).strip().lower()
+    if env == "production":
+        raise RuntimeError(
+            "AEGIS_DATABASE_URL must be configured with a persistent database in production."
+        )
     return _DEFAULT_REPOSITORY

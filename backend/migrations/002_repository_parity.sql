@@ -1,0 +1,24 @@
+-- Aegis Crowd Safety: Stage 2 PostgreSQL + PostGIS Repository CRUD Parity Migration
+-- Safe, idempotent alterations extending 001_initial_schema.sql.
+
+ALTER TABLE zones
+    ADD COLUMN IF NOT EXISTS current_count INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS density_p_m2 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    ADD COLUMN IF NOT EXISTS alert_level TEXT NOT NULL DEFAULT 'normal',
+    ADD COLUMN IF NOT EXISTS is_simulated BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE cameras
+    ADD COLUMN IF NOT EXISTS health_status TEXT NOT NULL DEFAULT 'healthy',
+    ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS homography_json JSONB,
+    ADD COLUMN IF NOT EXISTS is_calibrated BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE incidents
+    ADD COLUMN IF NOT EXISTS assigned_responder_id UUID REFERENCES responders(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS acknowledged_by TEXT,
+    ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ;
+
+ALTER TABLE responders
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
