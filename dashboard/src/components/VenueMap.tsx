@@ -453,6 +453,24 @@ export function VenueMap({
         </div>
       )}
 
+      {zones.length === 0 &&
+        cameras.length === 0 &&
+        responders.length === 0 &&
+        incidents.length === 0 &&
+        !userCoords && (
+          <div
+            style={{
+              padding: '8px 14px',
+              fontSize: 12,
+              color: 'var(--text-secondary)',
+              borderBottom: '1px solid var(--border-subtle)',
+              background: 'rgba(56, 189, 248, 0.08)',
+            }}
+          >
+            No venue coordinates configured. Create a zone in <strong>Zones &amp; Capacity</strong> or click <strong>My Location</strong> to center the map on your real GPS position.
+          </div>
+        )}
+
       <div style={{ position: 'relative', height: 420, width: '100%' }}>
         <div ref={containerRef} style={{ height: '100%', width: '100%' }} />
         {!hasGeoItems && (

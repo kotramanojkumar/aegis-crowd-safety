@@ -328,10 +328,33 @@ def _parse_optional_float(value: Any, name: str, low: float, high: float) -> flo
 _LATEST_RAM_FRAMES: dict[str, bytes] = {}
 _LATEST_RAM_COUNTS: dict[str, int] = {}
 _FRAME_LOCK = threading.Lock()
+_YOLOX_LOCK = threading.Lock()
+_YOLOX_DETECTOR: Any = None
+_CAMERA_TRACKERS: dict[str, Any] = {}
+_CAMERA_COUNTERS: dict[str, Any] = {}
 
 
-def _decode_resize_and_count_in_ram(raw_bytes: bytes) -> tuple[int, int, int]:
-    """Decode JPEG bytes strictly in RAM, downscale width <= 640px, and estimate crowd count."""
+def _get_yolox_detector() -> Any:
+    """Lazily load the YOLOX-Nano ONNX person detector once per process."""
+    global _YOLOX_DETECTOR
+    if _YOLOX_DETECTOR is not None:
+        return _YOLOX_DETECTOR
+    with _YOLOX_LOCK:
+        if _YOLOX_DETECTOR is None:
+            from pathlib import Path
+            from edge.detection.yolox_onnx import YOLOXNanoDetector
+
+            model_path = Path(__file__).resolve().parent.parent / "models" / "yolox_nano.onnx"
+            if model_path.is_file():
+                _YOLOX_DETECTOR = YOLOXNanoDetector(model_path, conf_threshold=0.30, nms_threshold=0.45)
+        return _YOLOX_DETECTOR
+
+
+def _decode_resize_and_count_in_ram(
+    raw_bytes: bytes,
+    camera_id: str = "default",
+) -> tuple[int, int, int, bytes]:
+    """Decode JPEG bytes strictly in RAM, downscale width <= 640px, and run YOLOX-Nano + ByteTrack."""
     if not raw_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -359,35 +382,68 @@ def _decode_resize_and_count_in_ram(raw_bytes: bytes) -> tuple[int, int, int]:
         height, width = frame.shape[:2]
 
     person_count = 0
+    annotated = frame
     try:
-        # Multi-scale contour and foreground contrast analysis for robust head/body detection
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        blurred = cv2.GaussianBlur(gray, (11, 11), 0)
-        thresh = cv2.adaptiveThreshold(
-            blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 21, 4
-        )
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-        morph = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel)
-        contours, _ = cv2.findContours(morph, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        detector = _get_yolox_detector()
+        if detector is not None:
+            import time as _time
+            from edge.camera_adapters.base import FramePacket
+            from edge.tracking.bytetrack import ByteTracker, TripwireCounter
 
-        frame_area = float(width * height)
-        valid_regions = 0
-        for cnt in contours:
-            area = cv2.contourArea(cnt)
-            # Filter reasonable body/head contour areas (between 0.15% and 40% of frame area)
-            if (frame_area * 0.0015) <= area <= (frame_area * 0.45):
-                valid_regions += 1
-        person_count = max(1 if valid_regions > 0 else 0, valid_regions)
+            pkt = FramePacket(
+                camera_id=camera_id,
+                source_type="PHONE",
+                is_simulated=False,
+                timestamp_ns=_time.time_ns(),
+                width=int(width),
+                height=int(height),
+                frame_data=frame.tobytes(),
+            )
+            det_batch = detector.detect(pkt)
+            with _YOLOX_LOCK:
+                tracker = _CAMERA_TRACKERS.get(camera_id)
+                if tracker is None:
+                    tracker = ByteTracker(track_thresh=0.30, match_thresh=0.25, max_time_lost=15)
+                    _CAMERA_TRACKERS[camera_id] = tracker
+                counter = _CAMERA_COUNTERS.get(camera_id)
+                if counter is None:
+                    mid_y = float(height) * 0.55
+                    counter = TripwireCounter(line_start=(0.0, mid_y), line_end=(float(width), mid_y))
+                    _CAMERA_COUNTERS[camera_id] = counter
+
+                track_batch = tracker.update(det_batch)
+                _ = counter.update(track_batch)
+
+            person_count = len(track_batch.tracks)
+            annotated = frame.copy()
+            mid_y_px = int(round(height * 0.55))
+            cv2.line(annotated, (0, mid_y_px), (width, mid_y_px), (245, 158, 11), 1)
+            for trk in track_batch.tracks:
+                x1, y1, x2, y2 = int(trk.x1), int(trk.y1), int(trk.x2), int(trk.y2)
+                cv2.rectangle(annotated, (x1, y1), (x2, y2), (56, 189, 248), 2)
+                label = f"ID:{trk.track_id} {int(trk.confidence * 100)}%"
+                cv2.putText(
+                    annotated,
+                    label,
+                    (x1, max(14, y1 - 6)),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.45,
+                    (56, 189, 248),
+                    1,
+                    cv2.LINE_AA,
+                )
     except Exception:
         person_count = 0
 
+    ok, enc = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
+    out_bytes = enc.tobytes() if ok else raw_bytes
     # Frame array stays strictly in RAM and is never written to disk or DB.
-    return int(width), int(height), person_count
+    return int(width), int(height), person_count, out_bytes
 
 
 def _decode_and_resize_in_ram(raw_bytes: bytes) -> tuple[int, int]:
     """Decode JPEG bytes strictly in RAM via OpenCV and downscale width to <= 640px."""
-    width, height, _ = _decode_resize_and_count_in_ram(raw_bytes)
+    width, height, _, _ = _decode_resize_and_count_in_ram(raw_bytes)
     return width, height
 
 
@@ -604,9 +660,11 @@ async def ingest_phone_frame(
         ) from exc
 
     raw_bytes, lat, lon, gps_consent = await _extract_frame_and_gps(request)
-    width, height, person_count = _decode_resize_and_count_in_ram(raw_bytes)
+    width, height, person_count, annotated_bytes = _decode_resize_and_count_in_ram(
+        raw_bytes, camera_id=camera_id
+    )
     with _FRAME_LOCK:
-        _LATEST_RAM_FRAMES[camera_id] = raw_bytes
+        _LATEST_RAM_FRAMES[camera_id] = annotated_bytes
         _LATEST_RAM_COUNTS[camera_id] = person_count
 
     if not gps_consent:
