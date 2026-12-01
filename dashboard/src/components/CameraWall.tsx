@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { CalibrationModal } from './CalibrationModal';
+import { detectAndDrawPeople } from '../utils/personDetector';
 import type {
   Camera,
   CameraRegisterRequest,
@@ -70,6 +71,7 @@ export function CameraWall({
   const [failedLiveIds, setFailedLiveIds] = useState<Record<string, boolean>>({});
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const localOverlayRef = useRef<HTMLCanvasElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const localTimerRef = useRef<number | null>(null);
 
@@ -175,13 +177,23 @@ export function CameraWall({
         if (!ctx) return;
         ctx.drawImage(video, 0, 0, targetW, targetH);
         const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        if (localOverlayRef.current) {
+          try {
+            const aiCount = await detectAndDrawPeople(video, localOverlayRef.current);
+            setLocalLiveCount(aiCount);
+          } catch {
+            // Fall back to server count if WebGL/COCO-SSD is still warming up
+          }
+        }
         try {
           const res = await apiClient.uploadPhoneFrame(
             targetCamId,
             session.camera_token,
             dataUrl,
           );
-          setLocalLiveCount(res.person_count);
+          if (!localOverlayRef.current) {
+            setLocalLiveCount(res.person_count);
+          }
         } catch {
           // Keep streaming local preview even if a frame upload drops
         }
@@ -530,6 +542,17 @@ export function CameraWall({
                           playsInline
                           muted
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                        <canvas
+                          ref={localOverlayRef}
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'cover',
+                            pointerEvents: 'none',
+                          }}
                         />
                         <canvas ref={localCanvasRef} style={{ display: 'none' }} />
                         <span

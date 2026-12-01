@@ -87,7 +87,7 @@ export function VenueMap({
   const hasFittedRef = useRef(false);
 
   const [mapStyle, setMapStyle] = useState<MapStyleId>('esri_street');
-  const [mapLocked, setMapLocked] = useState(false);
+  const [mapLocked, setMapLocked] = useState(true);
   const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);

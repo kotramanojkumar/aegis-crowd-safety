@@ -6,11 +6,13 @@ import {
   Lock,
   LogOut,
   MapPin,
+  Moon,
   Radio,
   RefreshCw,
   Shield,
   ShieldAlert,
   Sliders,
+  Sun,
   Video,
   BarChart3,
 } from 'lucide-react';
@@ -85,6 +87,22 @@ export function App() {
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [backendOnline, setBackendOnline] = useState<boolean>(true);
   const [seeding, setSeeding] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('aegis_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('aegis_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   const fetchAll = useCallback(async () => {
     if (!token) return;
@@ -517,6 +535,16 @@ export function App() {
             <span>
               {seeding ? 'Loading...' : 'Load Godavari Pushkaralu Kotilingala Ghat (RMC Pilot)'}
             </span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
+          >
+            {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
           </button>
 
           <button
