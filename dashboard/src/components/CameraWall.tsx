@@ -179,10 +179,10 @@ export function CameraWall({
         const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
         if (localOverlayRef.current) {
           try {
-            const aiCount = await detectAndDrawPeople(video, localOverlayRef.current);
-            setLocalLiveCount(aiCount);
+            // Preview-only bounding boxes; authoritative count comes from backend YOLOX-Nano + ByteTrack
+            await detectAndDrawPeople(video, localOverlayRef.current);
           } catch {
-            // Fall back to server count if WebGL/COCO-SSD is still warming up
+            // Ignore preview overlay errors while model warms up
           }
         }
         try {
@@ -191,9 +191,7 @@ export function CameraWall({
             session.camera_token,
             dataUrl,
           );
-          if (!localOverlayRef.current) {
-            setLocalLiveCount(res.person_count);
-          }
+          setLocalLiveCount(res.person_count);
         } catch {
           // Keep streaming local preview even if a frame upload drops
         }

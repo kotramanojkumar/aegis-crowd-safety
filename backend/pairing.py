@@ -408,7 +408,7 @@ def _decode_resize_and_count_in_ram(
                 counter = _CAMERA_COUNTERS.get(camera_id)
                 if counter is None:
                     mid_y = float(height) * 0.55
-                    counter = TripwireCounter(line_start=(0.0, mid_y), line_end=(float(width), mid_y))
+                    counter = TripwireCounter(p1=(0.0, mid_y), p2=(float(width), mid_y))
                     _CAMERA_COUNTERS[camera_id] = counter
 
                 track_batch = tracker.update(det_batch)
@@ -419,9 +419,10 @@ def _decode_resize_and_count_in_ram(
             mid_y_px = int(round(height * 0.55))
             cv2.line(annotated, (0, mid_y_px), (width, mid_y_px), (245, 158, 11), 1)
             for trk in track_batch.tracks:
-                x1, y1, x2, y2 = int(trk.x1), int(trk.y1), int(trk.x2), int(trk.y2)
+                d = trk.detection
+                x1, y1, x2, y2 = int(d.x1), int(d.y1), int(d.x2), int(d.y2)
                 cv2.rectangle(annotated, (x1, y1), (x2, y2), (56, 189, 248), 2)
-                label = f"ID:{trk.track_id} {int(trk.confidence * 100)}%"
+                label = f"ID:{trk.track_id} {int(d.confidence * 100)}%"
                 cv2.putText(
                     annotated,
                     label,
