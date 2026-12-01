@@ -391,7 +391,7 @@ export function App() {
           <div>
             <div className="aegis-brand-title">AEGIS CROWD SAFETY</div>
             <div className="aegis-brand-sub">
-              Phase 3 Command Center
+              Godavari Pushkaralu 2027 · RMC / RTIH ICCC
               {user ? ` · ${user.username} (${user.role})` : ''}
             </div>
           </div>
@@ -449,6 +449,14 @@ export function App() {
         </nav>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span
+            className="badge badge-normal"
+            title="Section 10 Governance: No facial recognition; frames processed strictly in RAM and never stored"
+          >
+            <Lock size={11} />
+            <span>PRIVACY: RAM-ONLY (NO FR)</span>
+          </span>
+
           <span
             className="badge badge-normal"
             title={`Active backend deployment mode: ${deploymentMode.toUpperCase()}`}

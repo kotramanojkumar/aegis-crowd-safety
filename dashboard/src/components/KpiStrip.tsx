@@ -36,6 +36,18 @@ export function KpiStrip({ cameras, zones, incidents, responders }: KpiStripProp
   const availableResponders = responders.filter((r) => r.status === 'available').length;
   const assignedResponders = responders.filter((r) => r.status === 'assigned').length;
 
+  const entryOccupancy = zones
+    .filter((z) => z.zone_type === 'entry')
+    .reduce((acc, z) => acc + z.current_occupancy, 0);
+  const exitOccupancy = zones
+    .filter((z) => z.zone_type === 'exit')
+    .reduce((acc, z) => acc + z.current_occupancy, 0);
+  const camerasPerZone = cameras.reduce<Record<string, number>>((acc, cam) => {
+    if (cam.zone_id) acc[cam.zone_id] = (acc[cam.zone_id] ?? 0) + 1;
+    return acc;
+  }, {});
+  const dedupZones = Object.values(camerasPerZone).filter((n) => n > 1).length;
+
   return (
     <section className="kpi-strip" aria-label="Operational Key Performance Indicators">
       <div className="kpi-card">
@@ -155,6 +167,24 @@ export function KpiStrip({ cameras, zones, incidents, responders }: KpiStripProp
           </span>
           <span style={{ color: 'var(--accent-primary)' }}>
             {assignedResponders} assigned
+          </span>
+        </div>
+      </div>
+
+      <div className="kpi-card">
+        <div className="kpi-label">
+          <span>In / Out Gate Flow</span>
+          <Users size={15} color="var(--accent-primary)" />
+        </div>
+        <div className="kpi-value tabular-nums" style={{ fontSize: 20 }}>
+          {entryOccupancy} <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>IN</span> /{' '}
+          {exitOccupancy} <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>OUT</span>
+        </div>
+        <div className="kpi-sub tabular-nums">
+          <span style={{ color: dedupZones > 0 ? 'var(--status-normal)' : 'var(--text-muted)' }}>
+            {dedupZones > 0
+              ? `${dedupZones} zone(s) multi-cam dedup`
+              : 'Single-cam per zone'}
           </span>
         </div>
       </div>
