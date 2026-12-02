@@ -1,0 +1,195 @@
+import { useEffect, useState } from "react";
+import { Bell, Check, VolumeX, Volume2, ShieldAlert, Trash2, Plus } from "lucide-react";
+
+interface RuleItem {
+  id: string;
+  zone_id: string;
+  rule_type: string;
+  severity: string;
+  cooldown_sec: number;
+  escalate_after_sec: number;
+  muted: boolean;
+}
+
+interface AlertItem {
+  id: string;
+  alert_type: string;
+  severity: string;
+  status: string;
+  explanation: string;
+  measured_value: number;
+  threshold_value: number;
+  snapshot_key: string;
+  created_at: string;
+}
+
+interface ZoneOption {
+  id: string;
+  name: string;
+}
+
+export function AlertsPanel({ token }: { token: string }) {
+  const [rules, setRules] = useState<RuleItem[]>([]);
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [zones, setZones] = useState<ZoneOption[]>([]);
+
+  const [zoneId, setZoneId] = useState("");
+  const [ruleType, setRuleType] = useState("overcrowding");
+  const [severity, setSeverity] = useState("warning");
+  const [cooldown, setCooldown] = useState(30);
+  const [escalate, setEscalate] = useState(120);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const authHeaders = { Authorization: `Bearer ${token}` };
+
+  async function refresh() {
+    const [rRes, aRes, zRes] = await Promise.all([
+      fetch("/api/v1/rules", { headers: authHeaders }),
+      fetch("/api/v1/alerts", { headers: authHeaders }),
+      fetch("/api/v1/zones", { headers: authHeaders }),
+    ]);
+    if (rRes.ok) setRules((await rRes.json()).items || []);
+    if (aRes.ok) setAlerts((await aRes.json()).items || []);
+    if (zRes.ok) {
+      const zList = (await zRes.json()).items || [];
+      setZones(zList);
+      if (!zoneId && zList.length) setZoneId(zList[0].id);
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+    const t = setInterval(refresh, 4000);
+    return () => clearInterval(t);
+  }, [token]);
+
+  async function createRule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!zoneId) return setMsg("Create a zone first.");
+    const res = await fetch("/api/v1/rules", {
+      method: "POST",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        zone_id: zoneId,
+        rule_type: ruleType,
+        severity,
+        cooldown_sec: Number(cooldown),
+        escalate_after_sec: Number(escalate),
+      }),
+    });
+    if (res.ok) {
+      setMsg("Alert rule created.");
+      await refresh();
+    }
+  }
+
+  async function toggleMute(rule: RuleItem) {
+    await fetch(`/api/v1/rules/${rule.id}`, {
+      method: "PATCH",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ muted: !rule.muted }),
+    });
+    await refresh();
+  }
+
+  async function deleteRule(id: string) {
+    await fetch(`/api/v1/rules/${id}`, { method: "DELETE", headers: authHeaders });
+    await refresh();
+  }
+
+  async function alertAction(id: string, action: "ack" | "false-alarm" | "convert-incident") {
+    const res = await fetch(`/api/v1/alerts/${id}/${action}`, { method: "POST", headers: authHeaders });
+    if (res.ok && action === "convert-incident") {
+      const data = await res.json();
+      setMsg(`Converted to incident ${data.code}`);
+    }
+    await refresh();
+  }
+
+  return (
+    <div className="space-y-6">
+      <form onSubmit={createRule} className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
+        <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+          <Bell className="w-4 h-4 text-rose-400" /> Configure Alert Rule
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
+          <select value={zoneId} onChange={(e) => setZoneId(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+            {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+          </select>
+          <select value={ruleType} onChange={(e) => setRuleType(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+            <option value="overcrowding">Overcrowding</option>
+            <option value="intrusion">Intrusion</option>
+            <option value="dwell">Dwell / Loitering</option>
+            <option value="abnormal_motion">Abnormal Motion</option>
+          </select>
+          <select value={severity} onChange={(e) => setSeverity(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+            <option value="info">Info</option>
+            <option value="warning">Warning</option>
+            <option value="critical">Critical</option>
+          </select>
+          <input type="number" value={cooldown} onChange={(e) => setCooldown(Number(e.target.value))} placeholder="Cooldown (s)" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
+          <input type="number" value={escalate} onChange={(e) => setEscalate(Number(e.target.value))} placeholder="Escalate (s)" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
+          <button type="submit" className="inline-flex items-center justify-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-2 text-xs font-medium text-white">
+            <Plus className="w-3.5 h-3.5" /> Add Rule
+          </button>
+        </div>
+        {msg && <p className="text-xs text-emerald-300">{msg}</p>}
+      </form>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-2">
+          <h3 className="text-sm font-semibold text-white mb-2">Active Rules ({rules.length})</h3>
+          {rules.map((r) => (
+            <div key={r.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs">
+              <div>
+                <div className="font-semibold text-white">{r.rule_type} <span className="uppercase text-amber-300">[{r.severity}]</span></div>
+                <div className="text-[11px] text-slate-400">Cooldown {r.cooldown_sec}s · Escalate {r.escalate_after_sec}s</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button onClick={() => toggleMute(r)} title={r.muted ? "Unmute" : "Mute"} className="text-slate-300 hover:text-white">
+                  {r.muted ? <VolumeX className="w-4 h-4 text-amber-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
+                </button>
+                <button onClick={() => deleteRule(r.id)} className="text-rose-400 hover:text-rose-300"><Trash2 className="w-3.5 h-3.5" /></button>
+              </div>
+            </div>
+          ))}
+          {rules.length === 0 && <p className="text-xs text-slate-400">No alert rules configured.</p>}
+        </div>
+
+        <div className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-white">Live Alerts Feed ({alerts.length})</h3>
+          {alerts.map((a) => (
+            <div key={a.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 flex flex-col md:flex-row gap-3 justify-between">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className={`px-2 py-0.5 rounded-full font-medium uppercase ${a.severity === "critical" ? "bg-rose-500/20 text-rose-300" : "bg-amber-500/20 text-amber-300"}`}>{a.severity}</span>
+                  <span className="font-semibold text-white">{a.alert_type}</span>
+                  <span className="text-slate-400">· {a.status}</span>
+                </div>
+                <p className="text-xs text-slate-200">{a.explanation}</p>
+                <div className="text-[11px] text-slate-400">Measured: {a.measured_value} vs Threshold: {a.threshold_value}</div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button onClick={() => alertAction(a.id, "ack")} className="inline-flex items-center gap-1 rounded bg-emerald-600/20 border border-emerald-500/40 px-2 py-1 text-[11px] text-emerald-300">
+                    <Check className="w-3 h-3" /> Acknowledge
+                  </button>
+                  <button onClick={() => alertAction(a.id, "false-alarm")} className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300">False Alarm</button>
+                  <button onClick={() => alertAction(a.id, "convert-incident")} className="inline-flex items-center gap-1 rounded bg-rose-600/20 border border-rose-500/40 px-2 py-1 text-[11px] text-rose-300">
+                    <ShieldAlert className="w-3 h-3" /> Convert to Incident
+                  </button>
+                </div>
+              </div>
+              {a.snapshot_key && (
+                <img
+                  src={`/api/v1/media/${a.snapshot_key}?token=${encodeURIComponent(token)}`}
+                  alt="Alert snapshot"
+                  className="w-36 h-24 object-cover rounded border border-slate-800 shrink-0"
+                />
+              )}
+            </div>
+          ))}
+          {alerts.length === 0 && <p className="text-xs text-slate-400">No alerts fired yet.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}

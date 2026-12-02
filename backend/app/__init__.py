@@ -1,0 +1,1 @@
+"""CrowdSafety FastAPI application."""

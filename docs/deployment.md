@@ -1,25 +1,38 @@
-# Deployment notes
+# CrowdSafety Deployment Guide
 
-## Local live operation
+## Option A: Docker Compose (Linux / Production-like Host)
+1. Generate secrets:
+   - `CS_JWT_SECRET` (32+ random bytes)
+   - `CS_ENCRYPTION_KEY` (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`)
+   - `POSTGRES_PASSWORD`
+2. Place TLS certificates in `certs/aegis.pem` and `certs/aegis-key.pem` (for HTTPS Nginx termination).
+3. Place YOLO weights at `models/person-detector.pt`.
+4. Start the stack:
+   ```bash
+   docker compose -f infra/docker-compose.yml up --build -d
+   ```
+5. Verify health: `curl -k https://localhost/healthz`
 
-Live mode is the default. A new live database contains an administrator only; it does not create sample cameras, zones, incidents, or simulated measurements. Use `AEGIS_MODE=demo` explicitly when you want the training animation and synthetic incident examples.
-
-## Pairing phones
-
-The dashboard issues a random single-use QR pairing token that expires after five minutes. The phone and server must be reachable on the same network. The phone browser then requests its camera and GPS permission and sends small JPEG frames to the server up to twice per second. The ingest token is temporary, per-camera, and expires after twelve hours. Stopping the phone invalidates its token; after a server restart, generate a fresh QR code.
-
-Mobile browsers require a secure context for `getUserMedia()` and geolocation. Use trusted HTTPS on the computer's LAN IP, set `AEGIS_HOST=0.0.0.0`, `AEGIS_TLS_CERT`, `AEGIS_TLS_KEY`, and `AEGIS_PUBLIC_URL`, and allow the port through the private-network firewall. `localhost` on a phone means the phone, not the computer. Guest Wi-Fi isolation can block phone-to-computer connections.
-
-For a local certificate, tools such as mkcert can create a certificate for the computer's LAN IP and localhost. Trust the tool's root CA on the phone. Never transfer the root CA private key. For field use, use certificates and key management approved by the venue's IT/security team.
-
-## Field integration environment
-
-Before connecting venue cameras, use a dedicated service account and network segment, a long random `AEGIS_SECRET_KEY`, strong administrator credentials, HTTPS, restricted firewall rules, OS-level database permissions, encrypted backups, and monitored storage. Do not publish the built-in server directly to the internet.
-
-This is a single-process prototype using SQLite and a threaded standard-library HTTP service. A production deployment needs a maintained API gateway, PostgreSQL, secret management, role separation, rate limiting, metrics/log aggregation, backup/restore drills, and reviewed retention policies. Do not interpret a connected feed as validated emergency monitoring.
-
-## Capacity and validation
-
-Each configured camera currently loads its own detector and tracker. Begin with a small authorized set and measure per-feed camera age, detector latency, skipped frames, CPU/GPU memory, network throughput, and reconnect behavior. The phone sender is limited to about two frames per second and 640px width; four feeds can be displayed in the grid, but smooth inference on four cameras depends on host hardware. This prototype does not provide redundant workers, hardware decoding guarantees, GPS accuracy guarantees, or a service-level objective.
-
-The possible-fall alert uses bounding-box shape, image position, and persistence only. It is a review cue, not a validated fall classifier or medical assessment. Fire/smoke sensors, fall/pose models, crowd-crush indicators, dispatch, and evacuation routing require separately validated integrations before a venue relies on them.
+## Option B: Windows Local Development Runner
+1. Activate `.venv` and install backend deps:
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+   ```
+2. Run Alembic migrations:
+   ```powershell
+   .\.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
+   ```
+3. Start FastAPI backend:
+   ```powershell
+   $env:PYTHONPATH = '.'
+   .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+   ```
+4. Start React frontend:
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
+5. Backup & Retention:
+   - Backup SQLite DB: `.\infra\scripts\backup.ps1`
+   - Run media retention cleanup: `.\.venv\Scripts\python.exe infra\scripts\retention.py`

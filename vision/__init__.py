@@ -1,0 +1,1 @@
+"""CrowdSafety Vision Pipeline package."""
