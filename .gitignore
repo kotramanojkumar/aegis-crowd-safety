@@ -9,3 +9,6 @@ data/ultralytics/
 .env
 models/
 certs/
+frontend/node_modules/
+frontend/tsconfig.tsbuildinfo
+data/media/uploads/
