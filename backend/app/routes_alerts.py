@@ -171,6 +171,30 @@ def list_alerts(
     return {"items": [_serialize_alert(a) for a in rows]}
 
 
+@router.delete("/alerts")
+def clear_alerts(
+    request: Request,
+    alert_type: str | None = Query(default=None),
+    admin: AdminAccount = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Clear stored alerts (optionally filtered by alert_type)."""
+    q = db.query(Alert)
+    if alert_type:
+        q = q.filter(Alert.alert_type == alert_type)
+    deleted = q.delete(synchronize_session=False)
+    db.commit()
+    record_audit(
+        db,
+        actor=admin.username,
+        action="alert.cleared",
+        target_type="alert",
+        target_id=alert_type or "all",
+        ip_address=request.client.host if request.client else "",
+    )
+    return {"deleted": deleted}
+
+
 class OvercrowdingTriggerBody(BaseModel):
     camera_id: str | None = None
     occupancy: int = Field(ge=0)

@@ -4,9 +4,12 @@ from __future__ import annotations
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
 from . import db as db_mod
@@ -14,6 +17,7 @@ from .routes_alerts import router as alerts_router
 from .routes_analytics import router as analytics_router
 from .routes_auth import router as auth_router
 from .routes_cameras import router as cameras_router
+from .routes_groups import router as groups_router
 from .routes_incidents import router as incidents_router
 from .routes_mobile import router as mobile_router
 from .routes_responders import router as responders_router
@@ -30,6 +34,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [backe
 async def lifespan(app: FastAPI):
     # Ensure tables exist in local dev/test mode when Alembic hasn't been invoked separately.
     db_mod.Base.metadata.create_all(bind=db_mod.engine)
+    db_mod.ensure_sqlite_columns(db_mod.engine)
     if not os.getenv("PYTEST_CURRENT_TEST"):
         db = db_mod.SessionLocal()
         try:
@@ -60,6 +65,7 @@ def create_app() -> FastAPI:
     app.include_router(public_router)
     app.include_router(auth_router)
     app.include_router(cameras_router)
+    app.include_router(groups_router)
     app.include_router(mobile_router)
     app.include_router(zones_router)
     app.include_router(alerts_router)
@@ -68,6 +74,25 @@ def create_app() -> FastAPI:
     app.include_router(responders_router)
     app.include_router(ws_router)
     app.include_router(system_router)
+
+    dist_dir = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    assets_dir = dist_dir / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+    index_file = dist_dir / "index.html"
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        if full_path.startswith(("api/", "ws/", "docs", "openapi.json", "redoc")):
+            raise HTTPException(status_code=404, detail="Not found")
+        candidate = (dist_dir / full_path).resolve()
+        if full_path and candidate.is_file() and str(candidate).startswith(str(dist_dir.resolve())):
+            return FileResponse(candidate)
+        if index_file.is_file():
+            return FileResponse(index_file)
+        return {"service": "CrowdSafety API", "docs": "/docs"}
+
     return app
 
 

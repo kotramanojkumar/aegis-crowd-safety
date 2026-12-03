@@ -178,6 +178,27 @@ def get_pipeline_debug_status(db: Session) -> dict:
 def _on_vision_alert(camera_id: str, violation: AlertViolation, snap_key: str, clip_key: str) -> None:
     db = db_mod.SessionLocal()
     try:
+        # Episode grouping: update active open/escalated alert instead of flooding duplicates
+        existing = (
+            db.query(Alert)
+            .filter(
+                Alert.camera_id == camera_id,
+                Alert.zone_id == violation.zone_id,
+                Alert.alert_type == violation.alert_type,
+                Alert.status.in_(["open", "escalated"]),
+            )
+            .first()
+        )
+        if existing is not None:
+            existing.measured_value = max(existing.measured_value, violation.measured_value)
+            existing.explanation = violation.explanation
+            if snap_key:
+                existing.snapshot_key = snap_key
+            if clip_key:
+                existing.clip_key = clip_key
+            db.commit()
+            return
+
         alert = Alert(
             rule_id=violation.rule_id,
             camera_id=camera_id,
@@ -385,6 +406,14 @@ def get_live_telemetry(db: Session) -> dict:
                         "max_dwell_sec": zm.max_dwell_sec,
                         "is_calibrated": zm.is_calibrated,
                         "risk_level": zm.risk_level,
+                        "motion_magnitude": zm.motion_magnitude,
+                        "flow_inconsistency": zm.flow_inconsistency,
+                        "atzri_score": zm.atzri_score,
+                        "atzri_level": zm.atzri_level,
+                        "atzri_trend": zm.atzri_trend,
+                        "atzri_reasons": zm.atzri_reasons,
+                        "atzri_components": zm.atzri_components,
+                        "reliability": zm.reliability,
                     }
                 )
             for tm in w.metrics.tripwires:

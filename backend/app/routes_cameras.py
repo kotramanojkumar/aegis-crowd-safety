@@ -25,6 +25,10 @@ from .vision_bridge import get_worker, mjpeg_frames, start_camera_worker, stop_c
 router = APIRouter(prefix="/api/v1/cameras", tags=["cameras"])
 
 ALLOWED_VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
+ALLOWED_PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+ALLOWED_UPLOAD_EXTS = ALLOWED_VIDEO_EXTS | ALLOWED_PHOTO_EXTS
+MAX_UPLOAD_BYTES = 3 * 1024 * 1024 * 1024  # 3 GB
+MAX_VIDEO_DURATION_SEC = 4 * 60 * 60       # 4 hours
 CREDENTIAL_RE = re.compile(r"://[^/@]+:[^/@]+@")
 
 
@@ -34,6 +38,7 @@ class CameraCreate(BaseModel):
     source_uri: str = Field(default="", max_length=512)
     mount_type: str = Field(default="fixed", pattern="^(fixed|situational_view)$")
     floor_label: str = Field(default="Ground Floor", max_length=64)
+    group_id: str | None = None
     map_position: dict = Field(default_factory=lambda: {"x": 0.5, "y": 0.5})
 
 
@@ -41,6 +46,7 @@ class CameraUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=100)
     mount_type: str | None = Field(default=None, pattern="^(fixed|situational_view)$")
     floor_label: str | None = Field(default=None, max_length=64)
+    group_id: str | None = None
     map_position: dict | None = None
 
 
@@ -83,6 +89,7 @@ def _serialize_camera(cam: Camera) -> dict:
     raw_uri = _decode_uri(cam.source_uri_enc) if cam.source_uri_enc else ""
     return {
         "id": cam.id,
+        "group_id": cam.group_id,
         "name": cam.name,
         "source_type": cam.source_type,
         "source_uri_redacted": _redact_uri(raw_uri),
@@ -132,6 +139,7 @@ def create_camera(
         source_uri_enc=_encode_uri(body.source_uri.strip()),
         mount_type="situational_view" if body.source_type == "mobile" else body.mount_type,
         floor_label=body.floor_label.strip(),
+        group_id=body.group_id,
         map_position=body.map_position,
         status="offline",
     )
@@ -162,10 +170,11 @@ def update_camera(
     cam = db.query(Camera).filter(Camera.id == camera_id).first()
     if not cam:
         raise HTTPException(status_code=404, detail="Camera not found")
-    for field in ("name", "mount_type", "floor_label", "map_position"):
+    for field in ("name", "mount_type", "floor_label", "group_id", "map_position"):
         val = getattr(body, field)
-        if val is not None:
-            setattr(cam, field, val)
+        if val is not None or field == "group_id":
+            if field in body.model_fields_set:
+                setattr(cam, field, val)
     db.commit()
     db.refresh(cam)
     client_ip = request.client.host if request.client else ""
@@ -213,25 +222,65 @@ def upload_video_file(
     db: Session = Depends(get_db),
 ) -> dict:
     ext = Path(file.filename or "").suffix.lower()
-    if ext not in ALLOWED_VIDEO_EXTS:
-        raise HTTPException(status_code=400, detail=f"Unsupported video format. Allowed: {', '.join(sorted(ALLOWED_VIDEO_EXTS))}")
+    if ext not in ALLOWED_UPLOAD_EXTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file format. Allowed: {', '.join(sorted(ALLOWED_UPLOAD_EXTS))}",
+        )
     upload_dir = Path(get_settings().media_dir) / "uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
     target = upload_dir / f"{uuid.uuid4().hex}{ext}"
-    content = file.file.read(50 * 1024 * 1024 + 1)
-    if len(content) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Uploaded video exceeds 50 MB limit")
-    target.write_bytes(content)
+
+    total_bytes = 0
+    chunk_size = 1024 * 1024
+    try:
+        with target.open("wb") as out:
+            while True:
+                chunk = file.file.read(chunk_size)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="Uploaded file exceeds 3 GB limit")
+                out.write(chunk)
+    except HTTPException:
+        target.unlink(missing_ok=True)
+        raise
+
+    media_type = "photo" if ext in ALLOWED_PHOTO_EXTS else "video"
+    duration_sec: float | None = None
+    if media_type == "video":
+        import cv2
+
+        cap = cv2.VideoCapture(str(target))
+        try:
+            if cap.isOpened():
+                fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+                frame_count = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0
+                if fps > 0 and frame_count > 0:
+                    duration_sec = round(frame_count / fps, 2)
+                    if duration_sec > MAX_VIDEO_DURATION_SEC:
+                        target.unlink(missing_ok=True)
+                        raise HTTPException(status_code=400, detail="Video length exceeds 4-hour limit")
+        finally:
+            cap.release()
+
     client_ip = request.client.host if request.client else ""
     record_audit(
         db,
         actor=admin.username,
-        action="camera.video_uploaded",
+        action=f"camera.{media_type}_uploaded",
         target_type="file",
         target_id=target.name,
         ip_address=client_ip,
     )
-    return {"path": str(target), "filename": file.filename}
+    return {
+        "path": str(target),
+        "filename": file.filename,
+        "media_type": media_type,
+        "size_bytes": total_bytes,
+        "duration_seconds": duration_sec,
+    }
 
 
 @router.post("/{camera_id}/test")
@@ -247,6 +296,15 @@ def test_and_start_camera(
     uri = _decode_uri(cam.source_uri_enc)
     if cam.source_type == "mobile":
         return {"ok": True, "status": cam.status, "message": "Mobile cameras connect via QR pairing."}
+
+    # Avoid opening a second VideoCapture on a USB webcam index that is already streaming
+    existing_worker = get_worker(cam.id)
+    if cam.source_type == "webcam" and existing_worker is not None and existing_worker.metrics.status == "online":
+        return {
+            "ok": True,
+            "camera": _serialize_camera(cam),
+            "probe": {"width": 640, "height": 480, "latency_ms": existing_worker.metrics.inference_ms, "backend": "active"},
+        }
 
     ok, info = test_source_connection(cam.source_type, uri)
     if not ok:

@@ -71,18 +71,22 @@ export function ZonesPanel({ token, live }: Props) {
   const authHeaders = { Authorization: `Bearer ${token}` };
 
   async function refresh() {
-    const [cRes, zRes, tRes] = await Promise.all([
-      fetch("/api/v1/cameras", { headers: authHeaders }),
-      fetch("/api/v1/zones", { headers: authHeaders }),
-      fetch("/api/v1/tripwires", { headers: authHeaders }),
-    ]);
-    if (cRes.ok) {
-      const cData = await cRes.json();
-      setCameras(cData.items || []);
-      if (!camId && cData.items?.length) setCamId(cData.items[0].id);
+    try {
+      const [cRes, zRes, tRes] = await Promise.all([
+        fetch("/api/v1/cameras", { headers: authHeaders }),
+        fetch("/api/v1/zones", { headers: authHeaders }),
+        fetch("/api/v1/tripwires", { headers: authHeaders }),
+      ]);
+      if (cRes.ok) {
+        const cData = await cRes.json();
+        setCameras(cData.items || []);
+        if (!camId && cData.items?.length) setCamId(cData.items[0].id);
+      }
+      if (zRes.ok) setZones((await zRes.json()).items || []);
+      if (tRes.ok) setTripwires((await tRes.json()).items || []);
+    } catch {
+      setMsg("Unable to refresh zones and tripwires.");
     }
-    if (zRes.ok) setZones((await zRes.json()).items || []);
-    if (tRes.ok) setTripwires((await tRes.json()).items || []);
   }
 
   useEffect(() => {
@@ -104,24 +108,33 @@ export function ZonesPanel({ token, live }: Props) {
     e.preventDefault();
     if (!camId) return setMsg("Register a camera first.");
     const poly = points.length >= 3 ? points : [[0.1, 0.15], [0.9, 0.15], [0.9, 0.9], [0.1, 0.9]];
-    const res = await fetch("/api/v1/zones", {
-      method: "POST",
-      headers: { ...authHeaders, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        camera_id: camId,
-        name: zoneName,
-        zone_type: zoneType,
-        polygon_norm: poly,
-        area_sqm: Number(areaSqm),
-        max_occupancy: Number(maxOcc),
-        density_limit: Number(densityLimit),
-        is_calibrated: true,
-      }),
-    });
-    if (res.ok) {
-      setPoints([]);
-      setMsg("Zone created & synced to vision worker.");
-      await refresh();
+    const validArea = Number(areaSqm);
+    const calibrated = Number.isFinite(validArea) && validArea > 0;
+    try {
+      const res = await fetch("/api/v1/zones", {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          camera_id: camId,
+          name: zoneName,
+          zone_type: zoneType,
+          polygon_norm: poly,
+          area_sqm: calibrated ? validArea : 0,
+          max_occupancy: Math.max(0, Number(maxOcc) || 0),
+          density_limit: Math.max(0, Number(densityLimit) || 0),
+          is_calibrated: calibrated,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setPoints([]);
+        setMsg("Zone created & synced to vision worker.");
+        await refresh();
+      } else {
+        setMsg(data.detail || "Failed to create zone.");
+      }
+    } catch {
+      setMsg("Network error while creating zone.");
     }
   }
 
@@ -129,34 +142,51 @@ export function ZonesPanel({ token, live }: Props) {
     e.preventDefault();
     if (!camId) return setMsg("Register a camera first.");
     const line = points.length === 2 ? points : [[0.15, 0.5], [0.85, 0.5]];
-    const res = await fetch("/api/v1/tripwires", {
-      method: "POST",
-      headers: { ...authHeaders, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        camera_id: camId,
-        name: twName,
-        line_norm: line,
-        direction_vec: [0, -1],
-      }),
-    });
-    if (res.ok) {
-      setPoints([]);
-      setMsg("Tripwire created & synced to vision worker.");
-      await refresh();
+    try {
+      const res = await fetch("/api/v1/tripwires", {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          camera_id: camId,
+          name: twName,
+          line_norm: line,
+          direction_vec: [0, -1],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setPoints([]);
+        setMsg("Tripwire created & synced to vision worker.");
+        await refresh();
+      } else {
+        setMsg(data.detail || "Failed to create tripwire.");
+      }
+    } catch {
+      setMsg("Network error while creating tripwire.");
     }
   }
 
   async function delZone(id: string) {
-    await fetch(`/api/v1/zones/${id}`, { method: "DELETE", headers: authHeaders });
-    await refresh();
+    try {
+      await fetch(`/api/v1/zones/${id}`, { method: "DELETE", headers: authHeaders });
+      await refresh();
+    } catch {
+      setMsg("Failed to delete zone.");
+    }
   }
 
   async function delTripwire(id: string) {
-    await fetch(`/api/v1/tripwires/${id}`, { method: "DELETE", headers: authHeaders });
-    await refresh();
+    try {
+      await fetch(`/api/v1/tripwires/${id}`, { method: "DELETE", headers: authHeaders });
+      await refresh();
+    } catch {
+      setMsg("Failed to delete tripwire.");
+    }
   }
 
   const selectedCam = cameras.find((c) => c.id === camId);
+  const cameraZones = camId ? zones.filter((z) => z.camera_id === camId) : zones;
+  const cameraTripwires = camId ? tripwires.filter((t) => t.camera_id === camId) : tripwires;
 
   return (
     <div className="space-y-6">
@@ -244,7 +274,31 @@ export function ZonesPanel({ token, live }: Props) {
           </h3>
           <div className="grid grid-cols-2 gap-2">
             <input value={zoneName} onChange={(e) => setZoneName(e.target.value)} placeholder="Zone Name" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" required />
-            <select value={zoneType} onChange={(e) => setZoneType(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+            <select
+              value={zoneType}
+              onChange={(e) => {
+                const t = e.target.value;
+                setZoneType(t);
+                if (t === "normal") {
+                  setZoneName("Concourse Center");
+                  setMaxOcc(20);
+                  setDensityLimit(3.5);
+                } else if (t === "danger") {
+                  setZoneName("Danger Zone");
+                  setMaxOcc(5);
+                  setDensityLimit(1.5);
+                } else if (t === "restricted") {
+                  setZoneName("Restricted Area");
+                  setMaxOcc(1);
+                  setDensityLimit(0.5);
+                } else if (t === "entry_exit") {
+                  setZoneName("Main Exit Corridor");
+                  setMaxOcc(15);
+                  setDensityLimit(2.5);
+                }
+              }}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+            >
               <option value="normal">Normal</option>
               <option value="danger">Danger</option>
               <option value="restricted">Restricted</option>
@@ -275,30 +329,32 @@ export function ZonesPanel({ token, live }: Props) {
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
           <h3 className="text-sm font-semibold text-white mb-3">Live Zone Occupancy & Density</h3>
           <div className="space-y-2">
-            {zones.map((z) => {
+            {cameraZones.map((z) => {
               const zm = live?.zones.find((x) => x.zone_id === z.id);
+              const occ = zm?.occupancy ?? 0;
+              const pct = z.max_occupancy > 0 ? Math.round((occ / z.max_occupancy) * 100) : null;
               return (
                 <div key={z.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs">
                   <div>
                     <span className="font-semibold text-white">{z.name}</span>{" "}
-                    <span className="text-slate-400">({z.zone_type}, {z.area_sqm} m²)</span>
+                    <span className="text-slate-400">({z.zone_type}{z.is_calibrated && z.area_sqm > 0 ? `, ${z.area_sqm} m²` : ", uncalibrated"})</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span>Occ: <strong className="text-white">{zm?.occupancy ?? 0}</strong>/{z.max_occupancy}</span>
-                    <span>Density: <strong className="text-sky-300">{zm?.density_sqm !== null && zm?.density_sqm !== undefined ? `${zm.density_sqm.toFixed(2)}/m²` : "—"}</strong></span>
+                    <span>Occ: <strong className="text-white">{occ}</strong>/{z.max_occupancy}{pct !== null ? ` (${pct}%)` : ""}</span>
+                    <span>Density: <strong className="text-sky-300">{z.is_calibrated && zm?.density_sqm !== null && zm?.density_sqm !== undefined ? `${zm.density_sqm.toFixed(2)}/m²` : "—"}</strong></span>
                     <button onClick={() => delZone(z.id)} className="text-rose-400 hover:text-rose-300"><Trash2 className="w-3.5 h-3.5" /></button>
                   </div>
                 </div>
               );
             })}
-            {zones.length === 0 && <p className="text-xs text-slate-400">No zones configured yet.</p>}
+            {cameraZones.length === 0 && <p className="text-xs text-slate-400">No zones configured yet.</p>}
           </div>
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
           <h3 className="text-sm font-semibold text-white mb-3">Live Tripwire Counts</h3>
           <div className="space-y-2">
-            {tripwires.map((tw) => {
+            {cameraTripwires.map((tw) => {
               const tm = live?.tripwires.find((x) => x.tripwire_id === tw.id);
               return (
                 <div key={tw.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs">
@@ -311,7 +367,7 @@ export function ZonesPanel({ token, live }: Props) {
                 </div>
               );
             })}
-            {tripwires.length === 0 && <p className="text-xs text-slate-400">No tripwires configured yet.</p>}
+            {cameraTripwires.length === 0 && <p className="text-xs text-slate-400">No tripwires configured yet.</p>}
           </div>
         </div>
       </div>

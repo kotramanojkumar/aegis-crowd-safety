@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     login_rate_limit_attempts: int = 5
     login_rate_limit_window_sec: int = 60
     cookie_secure: bool = False
-    auto_start_demo: bool = True
+    auto_start_demo: bool = False
     demo_video_path: str = str((Path(__file__).resolve().parents[2] / "samples" / "demo.mp4").as_posix())
     public_base_url: str = ""
 
@@ -47,8 +47,8 @@ class Settings(BaseSettings):
             return self.public_base_url.strip().rstrip("/")
         ip = detect_lan_ip()
         if ip:
-            return f"https://{ip}:5173"
-        return "https://localhost:5173"
+            return f"https://{ip}:8000"
+        return "https://localhost:8000"
 
     @property
     def cors_origin_list(self) -> list[str]:

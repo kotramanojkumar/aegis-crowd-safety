@@ -40,6 +40,14 @@ class ZoneMetrics:
     max_dwell_sec: float
     is_calibrated: bool
     risk_level: str  # normal | warning | critical
+    motion_magnitude: float = 0.0
+    flow_inconsistency: float = 0.0
+    atzri_score: float = 0.0
+    atzri_level: str = "LOW"
+    atzri_trend: str = "stable"
+    atzri_reasons: list[str] = field(default_factory=list)
+    atzri_components: dict[str, float] = field(default_factory=dict)
+    reliability: float = 1.0
 
 
 @dataclass

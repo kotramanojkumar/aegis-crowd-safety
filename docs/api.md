@@ -162,6 +162,14 @@ Stops mobile camera and invalidates ingest token.
 
 ---
 
+## 3A. Venues & Camera Groups (Floors / Buildings)
+- `GET /api/v1/venue` & `PUT /api/v1/venue` — venue name, type, address.
+- `GET /api/v1/venue/overview` — all groups with occupancy, effective capacity, utilization %, status (`Normal | Warning | Critical | Offline`), and unassigned cameras.
+- `GET/POST /api/v1/groups`, `PATCH/DELETE /api/v1/groups/{id}`, `POST /api/v1/groups/reorder`
+- `POST /api/v1/groups/{id}/cameras` — link/unlink cameras to a group (`{ "camera_ids": [...] }`).
+- `POST /api/v1/groups/{id}/floor-plan` — upload PNG/JPG/WEBP floor plan image.
+- `GET /api/v1/groups/{id}/dashboard` — group summary, cameras, alerts, incidents, trend, peak, average.
+
 ## 4. Zones, Tripwires & Alert Rules
 
 ### `GET /api/v1/zones` / `POST /api/v1/zones` / `PATCH /api/v1/zones/{id}` / `DELETE /api/v1/zones/{id}`

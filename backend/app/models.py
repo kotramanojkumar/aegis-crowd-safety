@@ -55,16 +55,44 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
+class Venue(Base):
+    __tablename__ = "venues"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    name: Mapped[str] = mapped_column(String(120), default="CrowdSafety Venue")
+    venue_type: Mapped[str] = mapped_column(String(40), default="hall")
+    address: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CameraGroup(Base):
+    __tablename__ = "camera_groups"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    venue_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("venues.id", ondelete="CASCADE"), nullable=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), default="floor")  # floor | zone | area | building
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    floor_plan_image: Mapped[str] = mapped_column(String(255), default="")
+    area_m2: Mapped[float | None] = mapped_column(Float, nullable=True)
+    capacity_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Camera(Base):
     __tablename__ = "cameras"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    group_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("camera_groups.id", ondelete="SET NULL"), nullable=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    source_type: Mapped[str] = mapped_column(String(24), nullable=False)  # rtsp|onvif|webcam|file|mobile
+    source_type: Mapped[str] = mapped_column(String(24), nullable=False)  # rtsp|http|onvif|webcam|file|mobile
     source_uri_enc: Mapped[str] = mapped_column(Text, default="")
     mount_type: Mapped[str] = mapped_column(String(24), default="fixed")  # fixed|situational_view
     floor_label: Mapped[str] = mapped_column(String(64), default="Ground Floor")
     map_position: Mapped[dict] = mapped_column(JSON, default=lambda: {"x": 0.5, "y": 0.5})
+    max_limit: Mapped[int] = mapped_column(Integer, default=50)
+    warning_pct: Mapped[int] = mapped_column(Integer, default=70)
+    critical_pct: Mapped[int] = mapped_column(Integer, default=90)
     gps_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     gps_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="offline")

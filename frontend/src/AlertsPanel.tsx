@@ -113,22 +113,62 @@ export function AlertsPanel({ token }: { token: string }) {
           <Bell className="w-4 h-4 text-rose-400" /> Configure Alert Rule
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
-          <select value={zoneId} onChange={(e) => setZoneId(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+          <select value={zoneId} onChange={(e) => setZoneId(e.target.value)} aria-label="Alert Zone" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+            {zones.length === 0 && <option value="">No zones yet</option>}
             {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
           </select>
-          <select value={ruleType} onChange={(e) => setRuleType(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+          <select
+            value={ruleType}
+            onChange={(e) => {
+              const next = e.target.value;
+              setRuleType(next);
+              if (next === "overcrowding") {
+                setSeverity("warning");
+                setCooldown(30);
+                setEscalate(120);
+              } else if (next === "intrusion") {
+                setSeverity("critical");
+                setCooldown(10);
+                setEscalate(60);
+              } else if (next === "dwell") {
+                setSeverity("warning");
+                setCooldown(60);
+                setEscalate(180);
+              } else if (next === "abnormal_motion") {
+                setSeverity("critical");
+                setCooldown(15);
+                setEscalate(60);
+              }
+            }}
+            aria-label="Alert Rule Type"
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+          >
             <option value="overcrowding">Overcrowding</option>
             <option value="intrusion">Intrusion</option>
             <option value="dwell">Dwell / Loitering</option>
             <option value="abnormal_motion">Abnormal Motion</option>
           </select>
-          <select value={severity} onChange={(e) => setSeverity(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+          <select value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Alert Severity" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
             <option value="info">Info</option>
             <option value="warning">Warning</option>
             <option value="critical">Critical</option>
           </select>
-          <input type="number" value={cooldown} onChange={(e) => setCooldown(Number(e.target.value))} placeholder="Cooldown (s)" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
-          <input type="number" value={escalate} onChange={(e) => setEscalate(Number(e.target.value))} placeholder="Escalate (s)" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
+          <select value={cooldown} onChange={(e) => setCooldown(Number(e.target.value))} aria-label="Cooldown Seconds" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+            <option value={10}>Cooldown: 10s</option>
+            <option value={15}>Cooldown: 15s</option>
+            <option value={30}>Cooldown: 30s</option>
+            <option value={60}>Cooldown: 60s</option>
+            <option value={120}>Cooldown: 120s</option>
+            <option value={300}>Cooldown: 300s</option>
+          </select>
+          <select value={escalate} onChange={(e) => setEscalate(Number(e.target.value))} aria-label="Escalate After Seconds" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white">
+            <option value={30}>Escalate: 30s</option>
+            <option value={60}>Escalate: 60s</option>
+            <option value={120}>Escalate: 120s</option>
+            <option value={180}>Escalate: 180s</option>
+            <option value={300}>Escalate: 300s</option>
+            <option value={600}>Escalate: 600s</option>
+          </select>
           <button type="submit" className="inline-flex items-center justify-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-2 text-xs font-medium text-white">
             <Plus className="w-3.5 h-3.5" /> Add Rule
           </button>
@@ -157,7 +197,21 @@ export function AlertsPanel({ token }: { token: string }) {
         </div>
 
         <div className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-white">Live Alerts Feed ({alerts.length})</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-white">Live Alerts Feed ({alerts.length})</h3>
+            {alerts.length > 0 && (
+              <button
+                onClick={async () => {
+                  const res = await fetch("/api/v1/alerts", { method: "DELETE", headers: authHeaders });
+                  if (res.ok) await refresh();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Clear All
+              </button>
+            )}
+          </div>
           {alerts.map((a) => (
             <div key={a.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 flex flex-col md:flex-row gap-3 justify-between">
               <div className="space-y-1">

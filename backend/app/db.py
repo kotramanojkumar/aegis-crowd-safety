@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from pathlib import Path
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import get_settings
@@ -35,3 +35,20 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+def ensure_sqlite_columns(target_engine) -> None:
+    """Add new columns to existing SQLite tables if running without manual alembic upgrade."""
+    if not str(target_engine.url).startswith("sqlite"):
+        return
+    with target_engine.begin() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(cameras)")).fetchall()}
+        if cols:
+            if "group_id" not in cols:
+                conn.execute(text("ALTER TABLE cameras ADD COLUMN group_id VARCHAR(36)"))
+            if "max_limit" not in cols:
+                conn.execute(text("ALTER TABLE cameras ADD COLUMN max_limit INTEGER DEFAULT 50"))
+            if "warning_pct" not in cols:
+                conn.execute(text("ALTER TABLE cameras ADD COLUMN warning_pct INTEGER DEFAULT 70"))
+            if "critical_pct" not in cols:
+                conn.execute(text("ALTER TABLE cameras ADD COLUMN critical_pct INTEGER DEFAULT 90"))

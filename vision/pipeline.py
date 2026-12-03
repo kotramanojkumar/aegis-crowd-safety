@@ -22,7 +22,9 @@ from .analytics import (
     ZoneConfig,
     ZoneMetrics,
 )
+from .atzri import ATZRIEngine
 from .media_buffer import FrameRingBuffer
+from .motion import PerZoneMotionAnalyzer
 
 logger = logging.getLogger("crowdsafety.vision.pipeline")
 
@@ -139,11 +141,13 @@ def draw_overlays(
                 continue
             pts = np.array([[int(px * w_img), int(py * h_img)] for px, py in z.polygon_norm], dtype=np.int32)
             zm = zm_map.get(z.id)
-            color = (239, 68, 68) if (zm and zm.risk_level == "critical") else (245, 158, 11) if (zm and zm.risk_level == "warning") else (56, 189, 248)
+            color = (239, 68, 68) if (zm and zm.atzri_level in ("HIGH", "CRITICAL")) else (245, 158, 11) if (zm and zm.atzri_level == "MODERATE") else (56, 189, 248)
             cv2.polylines(out, [pts], True, color, 2)
             label = f"{z.name}: {zm.occupancy if zm else 0}"
             if zm and zm.density_sqm is not None:
                 label += f" ({zm.density_sqm:.2f}/m2)"
+            if zm:
+                label += f" [R:{zm.atzri_score:.0f} {zm.atzri_level}]"
             cv2.putText(out, label, (pts[0][0], max(18, pts[0][1] - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA)
 
     if show_zones and tripwires:
@@ -241,8 +245,23 @@ def open_capture(source_type: str, source_uri: str, preferred_backend: str | Non
     return cv2.VideoCapture(source_uri), "default"
 
 
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+
+
+def _is_image_source(source_type: str, source_uri: str) -> bool:
+    return source_type == "file" and Path(source_uri).suffix.lower() in IMAGE_EXTS
+
+
 def test_source_connection(source_type: str, source_uri: str) -> tuple[bool, dict]:
     t0 = time.perf_counter()
+    if _is_image_source(source_type, source_uri):
+        frame = cv2.imread(source_uri)
+        if frame is None:
+            return False, {"error": "Unable to read uploaded photo file."}
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        h, w = frame.shape[:2]
+        return True, {"width": w, "height": h, "latency_ms": latency_ms, "backend": "image"}
+
     cap, bname = open_capture(source_type, source_uri)
     try:
         if not cap.isOpened():
@@ -278,6 +297,8 @@ class CameraStreamWorker:
         self.on_alert = on_alert
         self.tracker = PersonTracker(model_path=model_path)
         self.analytics = CrowdAnalyticsEngine()
+        self.motion_analyzer = PerZoneMotionAnalyzer()
+        self.atzri = ATZRIEngine()
         self.ring = FrameRingBuffer(maxlen=90)
         self.metrics = CameraMetrics(status="connecting")
         self._lock = threading.Lock()
@@ -342,19 +363,32 @@ class CameraStreamWorker:
     def _run(self) -> None:
         preferred_backend: str | None = None
         while not self._stop.is_set():
-            cap, bname = open_capture(self.source_type, self.source_uri, preferred_backend=preferred_backend)
-            if not cap.isOpened():
-                self.metrics.status = "offline"
-                self.metrics.last_error = (
-                    "USB camera disconnected or in use by another app; retrying..."
-                    if self.source_type == "webcam"
-                    else "Failed to open stream; retrying..."
-                )
-                cap.release()
-                time.sleep(2.0)
-                continue
+            is_image = _is_image_source(self.source_type, self.source_uri)
+            static_frame = cv2.imread(self.source_uri) if is_image else None
+            cap: cv2.VideoCapture | None = None
+            if is_image:
+                if static_frame is None:
+                    self.metrics.status = "offline"
+                    self.metrics.last_error = "Failed to open photo; retrying..."
+                    time.sleep(2.0)
+                    continue
+            else:
+                cap, bname = open_capture(self.source_type, self.source_uri, preferred_backend=preferred_backend)
+                if not cap.isOpened():
+                    self.metrics.status = "offline"
+                    self.metrics.fps = 0.0
+                    with self._lock:
+                        self._tracks = []
+                    self.metrics.last_error = (
+                        "USB camera disconnected or in use by another app; retrying..."
+                        if self.source_type == "webcam"
+                        else "Failed to open stream; retrying..."
+                    )
+                    cap.release()
+                    time.sleep(2.0)
+                    continue
+                preferred_backend = bname
 
-            preferred_backend = bname
             self.metrics.status = "online"
             self.metrics.last_error = ""
             fps_counter = 0
@@ -363,20 +397,29 @@ class CameraStreamWorker:
 
             try:
                 while not self._stop.is_set():
-                    ok, frame = cap.read()
-                    if not ok or frame is None:
-                        if self.source_type == "file":
-                            cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                            ok, frame = cap.read()
+                    if is_image and static_frame is not None:
+                        frame = static_frame.copy()
+                        ok = True
+                        time.sleep(0.2)
+                    else:
+                        assert cap is not None
+                        ok, frame = cap.read()
                         if not ok or frame is None:
-                            if time.monotonic() - last_good_ts >= 5.0:
-                                self.metrics.status = "offline"
-                                self.metrics.last_error = "No frame received in 5 seconds; reconnecting..."
-                                break
-                            self.metrics.status = "degraded"
-                            self.metrics.last_error = "Waiting for frame..."
-                            time.sleep(0.2)
-                            continue
+                            if self.source_type == "file":
+                                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                                ok, frame = cap.read()
+                            if not ok or frame is None:
+                                if time.monotonic() - last_good_ts >= 5.0:
+                                    self.metrics.status = "offline"
+                                    self.metrics.fps = 0.0
+                                    with self._lock:
+                                        self._tracks = []
+                                    self.metrics.last_error = "No frame received in 5 seconds; reconnecting..."
+                                    break
+                                self.metrics.status = "degraded"
+                                self.metrics.last_error = "Waiting for frame..."
+                                time.sleep(0.2)
+                                continue
 
                     last_good_ts = time.monotonic()
 
@@ -398,6 +441,34 @@ class CameraStreamWorker:
                         tripwires = list(self._tripwires)
                         rules = list(self._rules)
                     zm, tm = self.analytics.evaluate(tracks_norm, zones, tripwires)
+                    motion_map = self.motion_analyzer.analyze(frame, zones)
+                    z_cfg_map = {z.id: z for z in zones}
+                    rel = round(sum(p.confidence for p in tracks) / len(tracks), 2) if tracks else 0.85
+                    for z_m in zm:
+                        mot = motion_map.get(z_m.zone_id)
+                        zc = z_cfg_map.get(z_m.zone_id)
+                        if mot:
+                            z_m.motion_magnitude = mot.motion_magnitude
+                            z_m.flow_inconsistency = mot.flow_inconsistency
+                        if zc:
+                            az = self.atzri.assess_zone(
+                                zone_id=zc.id,
+                                zone_name=zc.name,
+                                zone_type=zc.zone_type,
+                                occupancy=z_m.occupancy,
+                                max_occupancy=zc.max_occupancy,
+                                density_sqm=z_m.density_sqm,
+                                density_limit=zc.density_limit,
+                                motion_anomaly=mot.motion_anomaly if mot else 0.0,
+                                flow_inconsistency=mot.flow_inconsistency if mot else 0.0,
+                                reliability=rel,
+                            )
+                            z_m.atzri_score = az.score
+                            z_m.atzri_level = az.level
+                            z_m.atzri_trend = az.trend
+                            z_m.atzri_reasons = az.reasons
+                            z_m.atzri_components = az.components
+                            z_m.reliability = az.reliability
                     violations = self.analytics.evaluate_rules(zm, zones, rules)
 
                     self.ring.push(frame)
@@ -433,7 +504,8 @@ class CameraStreamWorker:
                     if self.source_type == "file":
                         time.sleep(0.05)
             finally:
-                cap.release()
+                if cap is not None:
+                    cap.release()
             if not self._stop.is_set():
                 time.sleep(1.0)
 
