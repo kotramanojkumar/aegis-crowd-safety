@@ -89,6 +89,59 @@ def ensure_demo_camera_running(db: Session) -> None:
     uri = cam.source_uri_enc[6:] if cam.source_uri_enc.startswith("plain:") else str(demo_path)
     start_camera_worker(cam.id, "file", uri, db=db)
 
+    # Also auto-start any other saved non-mobile cameras so streams resume after server restart
+    from .security import decrypt_secret
+
+    for saved in db.query(Camera).all():
+        if saved.source_type == "mobile" or get_worker(saved.id) is not None:
+            continue
+        enc = saved.source_uri_enc or ""
+        if enc.startswith("plain:"):
+            saved_uri = enc[6:]
+        elif enc.startswith("enc:"):
+            saved_uri = decrypt_secret(enc[4:])
+        else:
+            saved_uri = enc
+        start_camera_worker(saved.id, saved.source_type, saved_uri, db=db)
+
+    from .models import VenueSettings
+
+    venue = db.query(VenueSettings).filter(VenueSettings.id == 1).first()
+    retention_days = venue.retention_days if venue else 14
+    purge_expired_snapshots(db, retention_days=retention_days)
+
+
+def purge_expired_snapshots(db: Session, retention_days: int = 14) -> int:
+    """Delete occupancy snapshots older than retention_days."""
+    from .models import OccupancySnapshot
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=max(1, retention_days))
+    deleted = db.query(OccupancySnapshot).filter(OccupancySnapshot.captured_at < cutoff).delete()
+    if deleted:
+        db.commit()
+    return int(deleted)
+
+
+def get_worker_health_list() -> list[dict]:
+    """Return live metrics for every active camera stream worker."""
+    with _lock:
+        snapshot = dict(_workers)
+    items: list[dict] = []
+    for cam_id, w in snapshot.items():
+        m = w.metrics
+        items.append(
+            {
+                "camera_id": cam_id,
+                "status": m.status,
+                "fps": round(float(m.fps), 2),
+                "latency_ms": round(float(m.inference_ms), 2),
+                "tracks_count": int(m.tracks_count),
+                "last_error": m.last_error or "",
+                "last_frame_ts": float(getattr(m, "last_frame_ts", 0.0)),
+            }
+        )
+    return items
+
 
 def get_pipeline_debug_status(db: Session) -> dict:
     cams = db.query(Camera).all()

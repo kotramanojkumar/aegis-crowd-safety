@@ -96,6 +96,15 @@ def test_first_run_setup_login_refresh_and_audit(client: TestClient):
     health_res = client.get("/api/v1/health", headers=headers)
     assert health_res.status_code == 200
     assert health_res.json()["status"] == "ok"
+    assert health_res.json()["system_state"] in {
+        "LOW CROWD RISK",
+        "HIGH CROWD RISK",
+        "INSUFFICIENT DATA",
+        "DEGRADED DETECTION",
+        "CAMERA OFFLINE",
+        "RISK ENGINE UNAVAILABLE",
+    }
+    assert isinstance(health_res.json()["workers"], list)
 
     audit_res = client.get("/api/v1/audit", headers=headers)
     assert audit_res.status_code == 200
@@ -114,3 +123,70 @@ def test_login_rate_limit(client: TestClient):
         assert res.status_code == 401
     limited = client.post("/api/v1/auth/login", json={"username": "operator", "password": "wrong-password"})
     assert limited.status_code == 429
+
+
+def test_public_register_requires_name_email_and_terms(client: TestClient):
+    # Reject when terms are not accepted
+    no_terms = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Alex Rivera",
+            "email": "alex@example.com",
+            "username": "alex_r",
+            "password": "password123",
+            "accept_terms": False,
+        },
+    )
+    assert no_terms.status_code == 422
+
+    # Reject invalid email
+    bad_email = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Alex Rivera",
+            "email": "not-an-email",
+            "username": "alex_r",
+            "password": "password123",
+            "accept_terms": True,
+        },
+    )
+    assert bad_email.status_code == 422
+
+    # Valid registration
+    ok = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Alex Rivera",
+            "email": "Alex@Example.com",
+            "username": "alex_r",
+            "password": "password123",
+            "accept_terms": True,
+        },
+    )
+    assert ok.status_code == 201
+    body = ok.json()
+    assert body["username"] == "alex_r"
+    assert body["full_name"] == "Alex Rivera"
+    assert body["email"] == "alex@example.com"
+    assert body["access_token"]
+
+    # Duplicate email rejected
+    dup_email = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Alex Two",
+            "email": "alex@example.com",
+            "username": "alex_two",
+            "password": "password123",
+            "accept_terms": True,
+        },
+    )
+    assert dup_email.status_code == 409
+
+    # Login with registered account works
+    login_res = client.post(
+        "/api/v1/auth/login",
+        json={"username": "alex_r", "password": "password123"},
+    )
+    assert login_res.status_code == 200
+    assert login_res.json()["access_token"]

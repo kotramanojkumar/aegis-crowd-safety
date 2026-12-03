@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, Grid2x2, Grid3x3, Maximize2, Plus, Play, Trash2, Upload, Eye, EyeOff, AlertTriangle, Image as ImageIcon } from "lucide-react";
+import { Camera, Grid2x2, Grid3x3, Maximize2, Plus, Trash2, Upload, Eye, EyeOff, AlertTriangle, Image as ImageIcon } from "lucide-react";
 
 export interface CameraItem {
   id: string;
@@ -147,7 +147,11 @@ export function CameraWall({ token }: Props) {
       if (!res.ok) {
         setMsg(data.detail || "Failed to add camera");
       } else {
-        setMsg(`Added ${data.name}. Click Test & Stream to start inference.`);
+        setMsg(
+          data.status === "online"
+            ? `Added ${data.name} — live stream started.`
+            : `Added ${data.name} (${data.status}${data.last_error ? `: ${data.last_error}` : ""}).`
+        );
         await refresh();
       }
     } finally {
@@ -186,26 +190,6 @@ export function CameraWall({ token }: Props) {
     } finally {
       setBusy(false);
       e.target.value = "";
-    }
-  }
-
-  async function handleTest(id: string) {
-    setMsg(null);
-    setStreamFailed((prev) => ({ ...prev, [id]: false }));
-    try {
-      const res = await fetch(`/api/v1/cameras/${id}/test`, {
-        method: "POST",
-        headers: authHeaders,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg(data.detail || "Connection test failed");
-      } else {
-        setMsg(`Stream started (${data.probe?.width}x${data.probe?.height}, ${data.probe?.latency_ms}ms)`);
-        await refresh();
-      }
-    } catch {
-      setMsg("Network error while starting camera stream");
     }
   }
 
@@ -393,7 +377,7 @@ export function CameraWall({ token }: Props) {
       </div>
 
       <div className={`grid ${gridCols} gap-4`}>
-        {visibleCameras.map((cam) => {
+        {visibleCameras.map((cam, idx) => {
           const effectiveStatus = streamFailed[cam.id] ? "offline" : cam.status;
           return (
           <div key={cam.id} className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden flex flex-col">
@@ -402,9 +386,11 @@ export function CameraWall({ token }: Props) {
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${effectiveStatus === "online" ? "bg-emerald-400" : effectiveStatus === "degraded" ? "bg-amber-400" : "bg-rose-500"}`}
                 />
-                <span className="text-xs font-semibold text-white truncate">{cam.name}</span>
+                <span className="text-xs font-semibold text-white whitespace-nowrap" title={cam.name}>
+                  Cam {idx + 1}
+                </span>
                 <span
-                  className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
+                  className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded shrink-0 ${
                     effectiveStatus === "online"
                       ? "bg-emerald-500/15 text-emerald-300"
                       : effectiveStatus === "degraded"
@@ -414,21 +400,8 @@ export function CameraWall({ token }: Props) {
                 >
                   {effectiveStatus}
                 </span>
-                <span className="text-[11px] text-slate-400 uppercase">{cam.source_type}</span>
-                {cam.mount_type === "situational_view" && (
-                  <span className="text-[10px] rounded bg-amber-500/20 text-amber-300 px-1.5 py-0.5">Situational</span>
-                )}
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                <span>{cam.tracks_count} ppl</span>
-                <span>· {cam.fps.toFixed(1)} fps</span>
-                <button
-                  onClick={() => handleTest(cam.id)}
-                  title="Test & Start Stream"
-                  className="p-1 rounded hover:bg-slate-800 text-emerald-400"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                </button>
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400 shrink-0">
                 <button
                   onClick={() => setFullscreenId(fullscreenId === cam.id ? null : cam.id)}
                   title="Toggle Fullscreen"
@@ -466,13 +439,6 @@ export function CameraWall({ token }: Props) {
                       {cam.last_error || "Camera disconnected"}
                     </div>
                   )}
-                  <button
-                    onClick={() => handleTest(cam.id)}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
-                  >
-                    <Play className="w-3.5 h-3.5 text-emerald-400" />
-                    Test & Start Stream
-                  </button>
                 </div>
               )}
             </div>

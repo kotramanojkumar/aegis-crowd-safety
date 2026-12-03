@@ -13,6 +13,7 @@ from .config import get_settings
 from .db import get_db
 from .models import AdminAccount, AuditLog, Camera, VenueSettings
 from .routes_auth import get_current_admin
+from .vision_bridge import get_live_telemetry, get_worker_health_list
 
 START_TIME = time.monotonic()
 public_router = APIRouter(tags=["health"])
@@ -60,18 +61,40 @@ def system_health(
     db: Session = Depends(get_db),
 ) -> dict:
     cams = db.query(Camera).all()
+    workers = get_worker_health_list()
+    worker_by_id = {w["camera_id"]: w for w in workers}
     counts = {"total": len(cams), "online": 0, "degraded": 0, "offline": 0}
     for cam in cams:
-        if cam.status in counts:
-            counts[cam.status] += 1
+        st = worker_by_id[cam.id]["status"] if cam.id in worker_by_id else cam.status
+        if st in counts:
+            counts[st] += 1
+
+    if counts["total"] == 0 or (counts["online"] == 0 and counts["degraded"] == 0):
+        system_state = "CAMERA OFFLINE" if counts["total"] > 0 else "INSUFFICIENT DATA"
+    elif counts["degraded"] > 0:
+        system_state = "DEGRADED DETECTION"
+    else:
+        try:
+            live = get_live_telemetry(db)
+            zones = live.get("zones", [])
+            if not zones:
+                system_state = "LOW CROWD RISK"
+            elif any(z.get("atzri_level") in ("HIGH", "CRITICAL") for z in zones):
+                system_state = "HIGH CROWD RISK"
+            else:
+                system_state = "LOW CROWD RISK"
+        except Exception:
+            system_state = "RISK ENGINE UNAVAILABLE"
+
     return {
         "status": "ok",
+        "system_state": system_state,
         "uptime_seconds": round(time.monotonic() - START_TIME, 2),
         "cpu_percent": psutil.cpu_percent(interval=None),
         "memory_percent": psutil.virtual_memory().percent,
         "gpu_available": False,
         "cameras": counts,
-        "workers": [],
+        "workers": workers,
     }
 
 

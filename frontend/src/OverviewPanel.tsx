@@ -21,7 +21,6 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
   const [recentAlerts, setRecentAlerts] = useState<
     Array<{ id: string; severity: string; explanation: string; created_at: string }>
   >([]);
-  const [period, setPeriod] = useState<"live" | "24h" | "7d">("7d");
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
@@ -74,20 +73,6 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className={`inline-flex rounded-lg p-0.5 text-xs ${ctrlCls}`}>
-            {(["live", "24h", "7d"] as const).map((p) => (
-              <button
-                key={p}
-                onClick={() => setPeriod(p)}
-                className={`px-2.5 py-1 rounded-md uppercase font-semibold transition ${
-                  period === p ? "bg-[#3b82f6] text-white" : "hover:text-white"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-
           <div className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-mono-data ${ctrlCls}`}>
             <Calendar className="w-3.5 h-3.5 text-[#60a5fa]" />
             <span>{todayLabel}</span>

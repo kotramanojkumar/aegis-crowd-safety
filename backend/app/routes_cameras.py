@@ -1,6 +1,7 @@
 """Camera CRUD, video file upload, connection test, and authenticated MJPEG streaming."""
 from __future__ import annotations
 
+import os
 import re
 import uuid
 from datetime import datetime, timezone
@@ -146,6 +147,17 @@ def create_camera(
     db.add(cam)
     db.commit()
     db.refresh(cam)
+
+    if not os.getenv("PYTEST_CURRENT_TEST") and cam.source_type != "mobile":
+        raw_uri = body.source_uri.strip()
+        ok, info = test_source_connection(cam.source_type, raw_uri)
+        if ok:
+            cam.status = "online"
+            cam.latency_ms = float(info.get("latency_ms", 0.0))
+            cam.last_seen_at = datetime.now(timezone.utc)
+            db.commit()
+        start_camera_worker(cam.id, cam.source_type, raw_uri, db=db)
+
     client_ip = request.client.host if request.client else ""
     record_audit(
         db,

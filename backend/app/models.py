@@ -23,6 +23,9 @@ class AdminAccount(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    full_name: Mapped[str] = mapped_column(String(120), default="")
+    email: Mapped[str] = mapped_column(String(254), default="")
+    accepted_terms: Mapped[bool] = mapped_column(Boolean, default=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     totp_secret_enc: Mapped[str] = mapped_column(String(255), default="")
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)

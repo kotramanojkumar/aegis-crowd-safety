@@ -224,6 +224,102 @@
   animation: aegisPulse 2s infinite;
 }
 
+/* Corporate Tech Landing Page Spec */
+.corp-body {
+  font-family: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Inter", sans-serif;
+  background-color: #ffffff;
+  color: #0f212d;
+}
+
+.corp-card {
+  border-radius: 15px;
+  background: #ffffff;
+  box-shadow: 0 2px 14px -4px rgba(0, 0, 0, 0.21);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.corp-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.5);
+}
+
+.corp-pill-btn {
+  border-radius: 50px;
+}
+
+@keyframes pulseRedBorder {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(223, 47, 47, 0.65);
+  }
+  50% {
+    box-shadow: 0 0 0 20px rgba(223, 47, 47, 0);
+  }
+}
+
+.btn-pulse-red {
+  animation: pulseRedBorder 2s infinite ease-in-out;
+}
+
+@keyframes pulseWhiteGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 16px rgba(255, 255, 255, 0);
+  }
+}
+
+.btn-pulse-white {
+  animation: pulseWhiteGlow 2s infinite ease-in-out;
+}
+
+.tech-radial-icon {
+  background: radial-gradient(circle at 30% 30%, #ff6b6b 0%, #f13b3b 55%, #b91c1c 100%);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .tech-radial-icon {
+  transform: rotate3d(0, 1, 0, 360deg);
+}
+
+.stat-icon-hover {
+  filter: grayscale(100%);
+  transition: filter 0.3s ease, transform 0.3s ease;
+}
+
+.group:hover .stat-icon-hover {
+  filter: grayscale(0%);
+  transform: scale(1.05);
+}
+
+@keyframes floatCorner {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+.corp-float {
+  animation: floatCorner 4.5s ease-in-out infinite;
+}
+
+@keyframes corpFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wow-fade-up {
+  animation: corpFadeUp 0.9s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aegis-pulse {
     animation: none !important;

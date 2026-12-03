@@ -24,13 +24,10 @@ export function ATZRIPanel({ live }: { live: LiveTelemetry | null }) {
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex items-center gap-2 mb-1">
+        <div className="flex items-center gap-2">
           <BrainCircuit className="w-5 h-5 text-sky-400" />
           <h2 className="text-base font-semibold text-white">ATZRI — Adaptive Temporal Zone-Risk Intelligence</h2>
         </div>
-        <p className="text-xs text-slate-400">
-          Explainable 7-factor baseline: R = 100 × (wD·D + wO·O + wM·M + wF·F + wZ·Z + wE·E + wP·P) with EMA smoothing, hysteresis, and isolated per-zone optical flow.
-        </p>
       </div>
 
       {zones.length === 0 ? (

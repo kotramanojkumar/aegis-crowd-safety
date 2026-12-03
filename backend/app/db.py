@@ -52,3 +52,12 @@ def ensure_sqlite_columns(target_engine) -> None:
                 conn.execute(text("ALTER TABLE cameras ADD COLUMN warning_pct INTEGER DEFAULT 70"))
             if "critical_pct" not in cols:
                 conn.execute(text("ALTER TABLE cameras ADD COLUMN critical_pct INTEGER DEFAULT 90"))
+
+        admin_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(admin_account)")).fetchall()}
+        if admin_cols:
+            if "full_name" not in admin_cols:
+                conn.execute(text("ALTER TABLE admin_account ADD COLUMN full_name VARCHAR(120) DEFAULT ''"))
+            if "email" not in admin_cols:
+                conn.execute(text("ALTER TABLE admin_account ADD COLUMN email VARCHAR(254) DEFAULT ''"))
+            if "accepted_terms" not in admin_cols:
+                conn.execute(text("ALTER TABLE admin_account ADD COLUMN accepted_terms BOOLEAN DEFAULT 0"))

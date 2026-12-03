@@ -28,10 +28,23 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
+import re
+
 class SetupRequest(BaseModel):
     username: str = Field(min_length=3, max_length=64)
     password: str = Field(min_length=10, max_length=128)
     venue_name: str = Field(default="CrowdSafety Venue", min_length=2, max_length=120)
+
+
+class RegisterRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    email: str = Field(min_length=5, max_length=254)
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=6, max_length=128)
+    accept_terms: bool
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class LoginRequest(BaseModel):
@@ -104,6 +117,57 @@ def first_run_setup(body: SetupRequest, request: Request, response: Response, db
     record_audit(db, actor=admin.username, action="auth.setup", target_type="admin", target_id=admin.id, ip_address=client_ip)
     return {
         "username": admin.username,
+        "venue_name": venue.venue_name,
+        "access_token": access,
+        "token_type": "bearer",
+    }
+
+
+@router.post("/register", status_code=status.HTTP_201_CREATED)
+def register_account(body: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
+    full_name = body.full_name.strip()
+    email = body.email.strip().lower()
+    uname = body.username.strip()
+
+    if len(full_name) < 2:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Full name is required")
+    if not _EMAIL_RE.match(email):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Valid email address is required")
+    if len(uname) < 3:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Username must be at least 3 characters")
+    if not body.accept_terms:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="You must accept the Terms and Conditions")
+
+    if db.query(AdminAccount).filter(AdminAccount.username == uname).first() is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already exists")
+    if db.query(AdminAccount).filter(AdminAccount.email == email).first() is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+
+    admin = AdminAccount(
+        username=uname,
+        full_name=full_name,
+        email=email,
+        accepted_terms=True,
+        password_hash=hash_password(body.password),
+    )
+    db.add(admin)
+
+    venue = db.query(VenueSettings).filter(VenueSettings.id == 1).first()
+    if not venue:
+        venue = VenueSettings(id=1, venue_name="CrowdGuard AI Venue")
+        db.add(venue)
+
+    db.commit()
+    settings = get_settings()
+    access = create_token(admin.username, "access", settings.access_token_ttl_sec)
+    _set_refresh_cookie(response, admin.username)
+
+    client_ip = request.client.host if request.client else ""
+    record_audit(db, actor=admin.username, action="auth.register", target_type="admin", target_id=admin.id, ip_address=client_ip)
+    return {
+        "username": admin.username,
+        "full_name": admin.full_name,
+        "email": admin.email,
         "venue_name": venue.venue_name,
         "access_token": access,
         "token_type": "bearer",
