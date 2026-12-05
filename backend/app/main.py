@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
 from . import db as db_mod
+from .observability import CorrelationAndMetricsMiddleware
 from .routes_ai import router as ai_router
 from .routes_alerts import router as alerts_router
 from .routes_analytics import router as analytics_router
@@ -64,6 +65,7 @@ def create_app() -> FastAPI:
         openapi_url="/openapi.json",
         lifespan=lifespan,
     )
+    app.add_middleware(CorrelationAndMetricsMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,

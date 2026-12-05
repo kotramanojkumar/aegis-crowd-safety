@@ -419,6 +419,21 @@ def stop_camera_worker(camera_id: str) -> None:
         worker.stop()
 
 
+def restart_camera_worker(db: Session, camera_id: str) -> bool:
+    cam = db.query(Camera).filter(Camera.id == camera_id).first()
+    if not cam:
+        return False
+    stop_camera_worker(camera_id)
+    if cam.source_type == "mobile":
+        start_mobile_worker(cam.id, db=db)
+    else:
+        from .security import decrypt_secret
+
+        uri = decrypt_secret(cam.source_uri_enc) if cam.source_uri_enc else ""
+        start_camera_worker(cam.id, cam.source_type, uri, db=db)
+    return True
+
+
 def stop_all_workers() -> None:
     with _lock:
         workers = list(_workers.values())

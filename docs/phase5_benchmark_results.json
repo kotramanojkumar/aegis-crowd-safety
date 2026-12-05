@@ -1,0 +1,63 @@
+{
+  "benchmark_version": "5.0",
+  "note": "Stream scaling uses simulated camera analytics frames (not physical RTSP cameras).",
+  "hardware": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cpu_cores_logical": 16
+  },
+  "stream_scaling": [
+    {
+      "simulated_streams": 1,
+      "total_frames": 30,
+      "elapsed_sec": 0.006,
+      "aggregate_fps": 5064.8,
+      "fps_per_stream": 5064.8,
+      "p50_ms": 0.107,
+      "p95_ms": 0.247,
+      "p99_ms": 0.361,
+      "rss_mb": 51.4
+    },
+    {
+      "simulated_streams": 2,
+      "total_frames": 60,
+      "elapsed_sec": 0.01,
+      "aggregate_fps": 6079.3,
+      "fps_per_stream": 3039.6,
+      "p50_ms": 0.129,
+      "p95_ms": 0.168,
+      "p99_ms": 0.233,
+      "rss_mb": 51.4
+    },
+    {
+      "simulated_streams": 4,
+      "total_frames": 120,
+      "elapsed_sec": 0.02,
+      "aggregate_fps": 6100.0,
+      "fps_per_stream": 1525.0,
+      "p50_ms": 0.13,
+      "p95_ms": 0.22,
+      "p99_ms": 0.354,
+      "rss_mb": 51.5
+    },
+    {
+      "simulated_streams": 8,
+      "total_frames": 240,
+      "elapsed_sec": 0.037,
+      "aggregate_fps": 6420.3,
+      "fps_per_stream": 802.5,
+      "p50_ms": 0.128,
+      "p95_ms": 0.235,
+      "p99_ms": 0.353,
+      "rss_mb": 51.5
+    }
+  ],
+  "api_and_cache": {
+    "api_reads_evaluated": 40,
+    "api_p50_ms": 7.894,
+    "api_p95_ms": 20.814,
+    "api_p99_ms": 21.177,
+    "cache_miss_ms": 0.0621,
+    "cache_hit_ms": 0.0202
+  }
+}

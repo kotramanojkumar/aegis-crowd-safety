@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from . import db as db_mod
 from .models import AdminAccount
+from .rbac import assert_venue_access
 from .routes_auth import get_current_admin
 from .security import decode_token
 from .vision_bridge import (
@@ -36,32 +37,63 @@ def debug_pipeline(db: Session = Depends(db_mod.get_db)) -> dict:
 
 
 @router.websocket("/ws/live")
-async def websocket_live(websocket: WebSocket, token: str = Query(default="")) -> None:
+async def websocket_live(
+    websocket: WebSocket,
+    token: str = Query(default=""),
+    venue_id: str | None = Query(default=None),
+    last_seq: int = Query(default=0),
+) -> None:
     if not token:
         await websocket.close(code=1008)
         return
     try:
-        decode_token(token, "access")
+        payload_tok = decode_token(token, "access")
     except Exception:
         await websocket.close(code=1008)
         return
 
+    db = db_mod.SessionLocal()
+    try:
+        admin = db.query(AdminAccount).filter(AdminAccount.username == payload_tok.get("sub")).first()
+        if not admin or not getattr(admin, "is_active", True):
+            await websocket.close(code=1008)
+            return
+        eff_venue = venue_id or getattr(admin, "venue_id", None)
+        if eff_venue:
+            assert_venue_access(db, admin, eff_venue)
+    except Exception:
+        await websocket.close(code=1008)
+        return
+    finally:
+        db.close()
+
     await websocket.accept()
     record_ws_client(1)
+    seq = max(0, last_seq)
+    needs_resync = last_seq > 0
     try:
         while True:
+            seq += 1
             db = db_mod.SessionLocal()
             try:
                 payload = get_live_telemetry(db)
             finally:
                 db.close()
-            await websocket.send_json(
-                {
-                    "type": "telemetry.update",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "payload": payload,
-                }
+            await asyncio.wait_for(
+                websocket.send_json(
+                    {
+                        "type": "telemetry.update",
+                        "seq": seq,
+                        "event_version": 2,
+                        "venue_id": eff_venue,
+                        "resync": needs_resync,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "payload": payload,
+                    }
+                ),
+                timeout=3.0,
             )
+            needs_resync = False
             record_ws_push()
             await asyncio.sleep(1.0)
     except WebSocketDisconnect:

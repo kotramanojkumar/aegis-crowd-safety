@@ -15,11 +15,15 @@ from sqlalchemy.orm import Session
 from vision.atzri import EnvironmentSignal, compute_heat_index_c
 
 from .audit import record_audit
+from .cache import get_cache
 from .config import get_settings
 from .db import get_db
+from .job_queue import get_job_queue
 from .models import AdminAccount, AuditLog, Camera, VenueSettings
+from .observability import get_observability
 from .routes_auth import get_current_admin
-from .vision_bridge import get_live_telemetry, get_worker_health_list
+from .vision_bridge import get_live_telemetry, get_pipeline_debug_status, get_worker_health_list, restart_camera_worker
+from vision.ai_orchestrator import get_model_registry
 
 START_TIME = time.monotonic()
 public_router = APIRouter(tags=["health"])
@@ -92,6 +96,7 @@ def system_health(
         except Exception:
             system_state = "RISK ENGINE UNAVAILABLE"
 
+    pipe_diag = get_pipeline_debug_status(db)
     return {
         "status": "ok",
         "system_state": system_state,
@@ -101,7 +106,32 @@ def system_health(
         "gpu_available": False,
         "cameras": counts,
         "workers": workers,
+        "api_metrics": get_observability().summary(),
+        "cache": get_cache().stats(),
+        "job_queue": get_job_queue().stats(),
+        "ai_models": get_model_registry().summary(),
+        "websocket": {
+            "active_clients": pipe_diag.get("ws_clients", 0),
+            "last_pushed_at": pipe_diag.get("ws_last_pushed_at", ""),
+            "last_error": pipe_diag.get("ws_last_error", ""),
+        },
+        "db": "up",
     }
+
+
+@protected_router.post("/workers/{camera_id}/restart")
+def controlled_worker_restart(
+    camera_id: str,
+    request: Request,
+    admin: AdminAccount = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    ok = restart_camera_worker(db, camera_id)
+    if not ok:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Camera not found")
+    record_audit(db, actor=admin.username, action="worker.restarted", target_type="camera", target_id=camera_id, ip_address=request.client.host if request.client else "")
+    return {"camera_id": camera_id, "restarted": True}
 
 
 @protected_router.get("/audit")
