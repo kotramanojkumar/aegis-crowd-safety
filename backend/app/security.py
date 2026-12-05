@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 import time
+import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -18,6 +19,34 @@ from .config import get_settings
 _ph = PasswordHasher()
 _rate_lock = threading.Lock()
 _login_attempts: dict[str, list[float]] = defaultdict(list)
+_revoked_jtis: dict[str, float] = {}  # jti -> exp_epoch
+
+
+def revoke_token_jti(jti: str, exp_epoch: float | None = None) -> None:
+    if not jti:
+        return
+    now = time.time()
+    exp = exp_epoch if exp_epoch is not None else now + 86400
+    with _rate_lock:
+        # Prune expired entries to keep memory bounded
+        expired = [k for k, v in _revoked_jtis.items() if v < now]
+        for k in expired:
+            _revoked_jtis.pop(k, None)
+        _revoked_jtis[jti] = exp
+
+
+def is_token_revoked(jti: str | None) -> bool:
+    if not jti:
+        return False
+    now = time.time()
+    with _rate_lock:
+        exp = _revoked_jtis.get(jti)
+        if exp is None:
+            return False
+        if exp < now:
+            _revoked_jtis.pop(jti, None)
+            return False
+        return True
 
 
 def hash_password(password: str) -> str:
@@ -37,6 +66,7 @@ def create_token(subject: str, token_type: str, ttl_sec: int) -> str:
     payload = {
         "sub": subject,
         "type": token_type,
+        "jti": uuid.uuid4().hex,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(seconds=ttl_sec)).timestamp()),
     }
@@ -53,6 +83,8 @@ def decode_token(token: str, expected_type: str) -> dict:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from exc
     if payload.get("type") != expected_type:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
+    if is_token_revoked(payload.get("jti")):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been revoked")
     return payload
 
 

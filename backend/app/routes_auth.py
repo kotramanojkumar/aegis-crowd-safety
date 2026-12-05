@@ -21,6 +21,7 @@ from .security import (
     generate_totp_secret,
     hash_password,
     reset_login_rate_limit,
+    revoke_token_jti,
     verify_password,
     verify_totp,
 )
@@ -66,8 +67,8 @@ def get_current_admin(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing bearer token")
     payload = decode_token(creds.credentials, "access")
     admin = db.query(AdminAccount).filter(AdminAccount.username == payload["sub"]).first()
-    if not admin:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin account not found")
+    if not admin or not getattr(admin, "is_active", True):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin account not found or inactive")
     return admin
 
 
@@ -190,6 +191,7 @@ def login(body: LoginRequest, request: Request, response: Response, db: Session 
 
     admin = db.query(AdminAccount).filter(AdminAccount.username == body.username.strip()).first()
     if not admin or not verify_password(body.password, admin.password_hash):
+        record_audit(db, actor=body.username.strip() or "unknown", action="auth.login_failed", target_type="admin", target_id="", ip_address=client_ip)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     if not getattr(admin, "is_active", True):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
@@ -239,9 +241,16 @@ def refresh_token(cs_refresh: str | None = Cookie(default=None), db: Session = D
 def logout(
     request: Request,
     response: Response,
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    if creds:
+        try:
+            payload = decode_token(creds.credentials, "access")
+            revoke_token_jti(payload.get("jti", ""), payload.get("exp"))
+        except Exception:
+            pass
     response.delete_cookie("cs_refresh", path="/api/v1/auth")
     client_ip = request.client.host if request.client else ""
     record_audit(db, actor=admin.username, action="auth.logout", target_type="admin", target_id=admin.id, ip_address=client_ip)

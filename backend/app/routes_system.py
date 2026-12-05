@@ -22,6 +22,7 @@ from .job_queue import get_job_queue
 from .models import AdminAccount, AuditLog, Camera, VenueSettings
 from .observability import get_observability
 from .routes_auth import get_current_admin
+from .security_hardening import get_security_monitor
 from .vision_bridge import get_live_telemetry, get_pipeline_debug_status, get_worker_health_list, restart_camera_worker
 from vision.ai_orchestrator import get_model_registry
 
@@ -107,6 +108,7 @@ def system_health(
         "cameras": counts,
         "workers": workers,
         "api_metrics": get_observability().summary(),
+        "security_monitor": get_security_monitor().summary(),
         "cache": get_cache().stats(),
         "job_queue": get_job_queue().stats(),
         "ai_models": get_model_registry().summary(),
