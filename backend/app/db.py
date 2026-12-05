@@ -61,3 +61,9 @@ def ensure_sqlite_columns(target_engine) -> None:
                 conn.execute(text("ALTER TABLE admin_account ADD COLUMN email VARCHAR(254) DEFAULT ''"))
             if "accepted_terms" not in admin_cols:
                 conn.execute(text("ALTER TABLE admin_account ADD COLUMN accepted_terms BOOLEAN DEFAULT 0"))
+            if "role" not in admin_cols:
+                conn.execute(text("ALTER TABLE admin_account ADD COLUMN role VARCHAR(32) DEFAULT 'operator'"))
+            if "is_active" not in admin_cols:
+                conn.execute(text("ALTER TABLE admin_account ADD COLUMN is_active BOOLEAN DEFAULT 1"))
+            if "last_login_at" not in admin_cols:
+                conn.execute(text("ALTER TABLE admin_account ADD COLUMN last_login_at DATETIME"))

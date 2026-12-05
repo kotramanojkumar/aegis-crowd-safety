@@ -190,3 +190,29 @@ def test_public_register_requires_name_email_and_terms(client: TestClient):
     )
     assert login_res.status_code == 200
     assert login_res.json()["access_token"]
+    assert login_res.json()["role"] == "operator"
+
+    # Profile & RBAC endpoints
+    op_headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+    me_res = client.get("/api/v1/auth/me", headers=op_headers)
+    assert me_res.status_code == 200
+    assert me_res.json()["username"] == "alex_r"
+    assert me_res.json()["role"] == "operator"
+
+    patch_me = client.patch("/api/v1/auth/me", headers=op_headers, json={"full_name": "Alex R. Updated"})
+    assert patch_me.status_code == 200
+    assert patch_me.json()["full_name"] == "Alex R. Updated"
+
+    users_res = client.get("/api/v1/auth/users", headers=op_headers)
+    assert users_res.status_code == 200
+    assert len(users_res.json()["items"]) == 1
+
+    # Operator cannot promote themselves
+    uid = me_res.json()["id"]
+    forbidden = client.patch(f"/api/v1/auth/users/{uid}", headers=op_headers, json={"role": "super_admin"})
+    assert forbidden.status_code == 403
+
+    # Environment endpoint
+    env_res = client.get("/api/v1/environment", headers=op_headers)
+    assert env_res.status_code == 200
+    assert "heat_risk" in env_res.json()

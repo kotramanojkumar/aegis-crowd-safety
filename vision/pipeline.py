@@ -260,7 +260,16 @@ def test_source_connection(source_type: str, source_uri: str) -> tuple[bool, dic
             return False, {"error": "Unable to read uploaded photo file."}
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         h, w = frame.shape[:2]
-        return True, {"width": w, "height": h, "latency_ms": latency_ms, "backend": "image"}
+        brightness = round(float(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).mean()), 1)
+        suitability = "good" if (40.0 <= brightness <= 220.0 and w >= 640) else ("low_light" if brightness < 40.0 else "fair")
+        return True, {
+            "width": w,
+            "height": h,
+            "latency_ms": latency_ms,
+            "brightness": brightness,
+            "suitability": suitability,
+            "backend": "image",
+        }
 
     cap, bname = open_capture(source_type, source_uri)
     try:
@@ -273,7 +282,16 @@ def test_source_connection(source_type: str, source_uri: str) -> tuple[bool, dic
             return False, {"error": hint}
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         h, w = frame.shape[:2]
-        return True, {"width": w, "height": h, "latency_ms": latency_ms, "backend": bname}
+        brightness = round(float(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).mean()), 1)
+        suitability = "good" if (40.0 <= brightness <= 220.0 and w >= 640) else ("low_light" if brightness < 40.0 else "fair")
+        return True, {
+            "width": w,
+            "height": h,
+            "latency_ms": latency_ms,
+            "brightness": brightness,
+            "suitability": suitability,
+            "backend": bname,
+        }
     finally:
         cap.release()
 

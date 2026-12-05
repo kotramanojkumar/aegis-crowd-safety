@@ -7,6 +7,7 @@ import {
   Layers,
   RefreshCw,
   ShieldAlert,
+  Thermometer,
 } from "lucide-react";
 import type { LiveTelemetry } from "./ZonesPanel";
 
@@ -21,6 +22,12 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
   const [recentAlerts, setRecentAlerts] = useState<
     Array<{ id: string; severity: string; explanation: string; created_at: string }>
   >([]);
+  const [envData, setEnvData] = useState<{
+    available: boolean;
+    temperature_c: number | null;
+    humidity_pct: number | null;
+    heat_risk: string;
+  } | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
@@ -29,6 +36,12 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
       .then((r) => (r.ok ? r.json() : null))
       .then((al) => {
         if (al?.items) setRecentAlerts(al.items.slice(0, 5));
+      })
+      .catch(() => {});
+    fetch("/api/v1/environment", { headers })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setEnvData(d);
       })
       .catch(() => {});
   }, [token, refreshTick]);
@@ -82,6 +95,16 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
             <span className="w-1.5 h-1.5 rounded-full bg-[#22c55e]" />
             <span>3s WS</span>
           </div>
+
+          {envData?.available && envData.temperature_c !== null && (
+            <div
+              title={`Humidity: ${envData.humidity_pct ?? "--"}% · Heat risk: ${envData.heat_risk}`}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-mono-data ${ctrlCls}`}
+            >
+              <Thermometer className="w-3.5 h-3.5 text-amber-400" />
+              <span>{envData.temperature_c}°C · Heat: {envData.heat_risk}</span>
+            </div>
+          )}
 
           <button
             onClick={() => onNavigate("cameras")}

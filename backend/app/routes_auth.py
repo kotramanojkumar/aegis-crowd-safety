@@ -1,6 +1,7 @@
 """Single-administrator authentication, first-run setup, refresh, and optional TOTP 2FA."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import pyotp
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -98,7 +99,12 @@ def first_run_setup(body: SetupRequest, request: Request, response: Response, db
     if db.query(AdminAccount).first() is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Administrator already initialized")
 
-    admin = AdminAccount(username=body.username.strip(), password_hash=hash_password(body.password))
+    admin = AdminAccount(
+        username=body.username.strip(),
+        password_hash=hash_password(body.password),
+        role="super_admin",
+        last_login_at=datetime.now(timezone.utc),
+    )
     db.add(admin)
 
     venue = db.query(VenueSettings).filter(VenueSettings.id == 1).first()
@@ -148,6 +154,9 @@ def register_account(body: RegisterRequest, request: Request, response: Response
         full_name=full_name,
         email=email,
         accepted_terms=True,
+        role="operator",
+        is_active=True,
+        last_login_at=datetime.now(timezone.utc),
         password_hash=hash_password(body.password),
     )
     db.add(admin)
@@ -182,6 +191,8 @@ def login(body: LoginRequest, request: Request, response: Response, db: Session 
     admin = db.query(AdminAccount).filter(AdminAccount.username == body.username.strip()).first()
     if not admin or not verify_password(body.password, admin.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    if not getattr(admin, "is_active", True):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
 
     if admin.totp_enabled:
         if not body.totp_code:
@@ -191,6 +202,8 @@ def login(body: LoginRequest, request: Request, response: Response, db: Session 
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid TOTP code")
 
     reset_login_rate_limit(client_ip)
+    admin.last_login_at = datetime.now(timezone.utc)
+    db.commit()
     settings = get_settings()
     access = create_token(admin.username, "access", settings.access_token_ttl_sec)
     _set_refresh_cookie(response, admin.username)
@@ -200,6 +213,7 @@ def login(body: LoginRequest, request: Request, response: Response, db: Session 
         "token_type": "bearer",
         "expires_in": settings.access_token_ttl_sec,
         "username": admin.username,
+        "role": admin.role,
     }
 
 
@@ -261,3 +275,107 @@ def totp_verify(
     client_ip = request.client.host if request.client else ""
     record_audit(db, actor=admin.username, action="auth.totp_enabled", target_type="admin", target_id=admin.id, ip_address=client_ip)
     return {"totp_enabled": True}
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    email: str | None = Field(default=None, min_length=5, max_length=254)
+
+
+class UserRoleUpdateRequest(BaseModel):
+    role: str | None = Field(default=None, pattern="^(super_admin|venue_admin|operator|supervisor)$")
+    is_active: bool | None = None
+
+
+def _serialize_user(u: AdminAccount) -> dict:
+    return {
+        "id": u.id,
+        "username": u.username,
+        "full_name": getattr(u, "full_name", "") or "",
+        "email": getattr(u, "email", "") or "",
+        "role": getattr(u, "role", "operator") or "operator",
+        "is_active": bool(getattr(u, "is_active", True)),
+        "totp_enabled": bool(u.totp_enabled),
+        "created_at": u.created_at.isoformat() if u.created_at else None,
+        "last_login_at": u.last_login_at.isoformat() if getattr(u, "last_login_at", None) else None,
+    }
+
+
+@router.get("/me")
+def get_my_profile(admin: AdminAccount = Depends(get_current_admin)) -> dict:
+    return _serialize_user(admin)
+
+
+@router.patch("/me")
+def update_my_profile(
+    body: ProfileUpdateRequest,
+    request: Request,
+    admin: AdminAccount = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    if body.full_name is not None:
+        fn = body.full_name.strip()
+        if len(fn) < 2:
+            raise HTTPException(status_code=422, detail="Full name must be at least 2 characters")
+        admin.full_name = fn
+    if body.email is not None:
+        em = body.email.strip().lower()
+        if not _EMAIL_RE.match(em):
+            raise HTTPException(status_code=422, detail="Valid email address is required")
+        existing = db.query(AdminAccount).filter(AdminAccount.email == em, AdminAccount.id != admin.id).first()
+        if existing is not None:
+            raise HTTPException(status_code=409, detail="Email already registered")
+        admin.email = em
+    db.commit()
+    db.refresh(admin)
+    record_audit(
+        db,
+        actor=admin.username,
+        action="auth.profile_updated",
+        target_type="admin",
+        target_id=admin.id,
+        ip_address=request.client.host if request.client else "",
+    )
+    return _serialize_user(admin)
+
+
+@router.get("/users")
+def list_users(
+    admin: AdminAccount = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    rows = db.query(AdminAccount).order_by(AdminAccount.created_at.asc()).all()
+    return {"items": [_serialize_user(u) for u in rows]}
+
+
+@router.patch("/users/{user_id}")
+def update_user_role(
+    user_id: str,
+    body: UserRoleUpdateRequest,
+    request: Request,
+    admin: AdminAccount = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    if getattr(admin, "role", "operator") not in ("super_admin", "venue_admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required to manage users")
+    target = db.query(AdminAccount).filter(AdminAccount.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    if body.role is not None:
+        target.role = body.role
+    if body.is_active is not None:
+        if target.id == admin.id and not body.is_active:
+            raise HTTPException(status_code=400, detail="Cannot disable your own active account")
+        target.is_active = body.is_active
+    db.commit()
+    db.refresh(target)
+    record_audit(
+        db,
+        actor=admin.username,
+        action="auth.user_updated",
+        target_type="admin",
+        target_id=target.id,
+        details={"role": target.role, "is_active": target.is_active},
+        ip_address=request.client.host if request.client else "",
+    )
+    return _serialize_user(target)

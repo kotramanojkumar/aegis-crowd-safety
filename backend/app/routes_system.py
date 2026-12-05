@@ -1,7 +1,10 @@
 """Health, audit log, and venue settings endpoints."""
 from __future__ import annotations
 
+import json
+import os
 import time
+import urllib.request
 import psutil
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
@@ -184,3 +187,75 @@ def update_venue_settings(
         "blur_faces": venue.blur_faces,
         "default_density_limit": venue.default_density_limit,
     }
+
+
+_env_cache: dict[str, tuple[float, dict]] = {}
+
+
+@protected_router.get("/environment")
+def get_environment_telemetry(
+    lat: float = 12.9716,
+    lng: float = 77.5946,
+    admin: AdminAccount = Depends(get_current_admin),
+) -> dict:
+    """Fetch live weather & heat-stress telemetry from Open-Meteo (cached 5 min)."""
+    key = f"{round(lat, 2)},{round(lng, 2)}"
+    now = time.monotonic()
+    cached = _env_cache.get(key)
+    if cached and (now - cached[0]) < 300.0:
+        return cached[1]
+
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return {
+            "available": False,
+            "source": "open-meteo",
+            "lat": lat,
+            "lng": lng,
+            "temperature_c": None,
+            "apparent_temperature_c": None,
+            "humidity_pct": None,
+            "wind_kmh": None,
+            "heat_risk": "unknown",
+        }
+
+    url = (
+        f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lng}"
+        "&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "CrowdGuardAI/2.0"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        cur = payload.get("current", {})
+        app_temp = cur.get("apparent_temperature")
+        heat_risk = "low"
+        if app_temp is not None:
+            if app_temp >= 40:
+                heat_risk = "critical"
+            elif app_temp >= 34:
+                heat_risk = "elevated"
+        result = {
+            "available": True,
+            "source": "open-meteo",
+            "lat": lat,
+            "lng": lng,
+            "temperature_c": cur.get("temperature_2m"),
+            "apparent_temperature_c": app_temp,
+            "humidity_pct": cur.get("relative_humidity_2m"),
+            "wind_kmh": cur.get("wind_speed_10m"),
+            "heat_risk": heat_risk,
+        }
+        _env_cache[key] = (now, result)
+        return result
+    except Exception:
+        return {
+            "available": False,
+            "source": "open-meteo",
+            "lat": lat,
+            "lng": lng,
+            "temperature_c": None,
+            "apparent_temperature_c": None,
+            "humidity_pct": None,
+            "wind_kmh": None,
+            "heat_risk": "unavailable",
+        }

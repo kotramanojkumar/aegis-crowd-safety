@@ -54,7 +54,62 @@ def _serialize_rule(r: AlertRule) -> dict:
     }
 
 
+PLAYBOOKS: dict[str, dict] = {
+    "overcrowding": {
+        "title": "Overcrowding Response Playbook",
+        "steps": [
+            "Verify crowd density on the live camera feed and check adjacent exit zones.",
+            "Pause or throttle inbound entry at upstream gates.",
+            "Dispatch nearest security responder to redirect flow toward lower-occupancy exits.",
+        ],
+    },
+    "restricted_intrusion": {
+        "title": "Restricted Zone Intrusion Playbook",
+        "steps": [
+            "Inspect the camera snapshot to confirm unauthorized entry vs. maintenance staff.",
+            "Dispatch security contact with the zone location and live snapshot.",
+            "Convert to an Incident if intrusion persists beyond 30 seconds.",
+        ],
+    },
+    "danger_zone": {
+        "title": "Danger Zone Safety Playbook",
+        "steps": [
+            "Immediately review live camera feed for hazard or crush proximity.",
+            "Broadcast area clearance instruction and dispatch nearest responder.",
+            "Escalate to Incident and log all clearance timestamps.",
+        ],
+    },
+    "exit_congestion": {
+        "title": "Emergency Exit Congestion Playbook",
+        "steps": [
+            "Confirm whether exit doors/corridors are unobstructed on camera.",
+            "Open secondary egress routes and divert inbound crowd flow.",
+            "Dispatch marshals to clear the exit bottleneck.",
+        ],
+    },
+    "atzri_critical": {
+        "title": "ATZRI Critical Risk Playbook",
+        "steps": [
+            "Inspect top contributing ATZRI factors (density, flow inconsistency, persistence).",
+            "Trigger crowd diversion and dispatch field responder team.",
+            "Monitor ATZRI trend until score recovers below 50 (MODERATE).",
+        ],
+    },
+}
+
+
 def _serialize_alert(a: Alert) -> dict:
+    playbook = PLAYBOOKS.get(
+        a.alert_type,
+        {
+            "title": "Standard Safety Verification Playbook",
+            "steps": [
+                "Inspect the attached camera evidence and live stream.",
+                "Acknowledge the alert or mark as False Alarm if clear.",
+                "Convert to an Incident if field response is required.",
+            ],
+        },
+    )
     return {
         "id": a.id,
         "rule_id": a.rule_id,
@@ -68,6 +123,7 @@ def _serialize_alert(a: Alert) -> dict:
         "threshold_value": a.threshold_value,
         "snapshot_key": a.snapshot_key,
         "clip_key": a.clip_key,
+        "playbook": playbook,
         "created_at": a.created_at.isoformat() if a.created_at else None,
         "acknowledged_at": a.acknowledged_at.isoformat() if a.acknowledged_at else None,
     }

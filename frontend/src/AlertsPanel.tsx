@@ -20,6 +20,7 @@ interface AlertItem {
   measured_value: number;
   threshold_value: number;
   snapshot_key: string;
+  playbook?: { title: string; steps: string[] };
   created_at: string;
 }
 
@@ -39,6 +40,7 @@ export function AlertsPanel({ token }: { token: string }) {
   const [cooldown, setCooldown] = useState(30);
   const [escalate, setEscalate] = useState(120);
   const [msg, setMsg] = useState<string | null>(null);
+  const [selectedAlert, setSelectedAlert] = useState<AlertItem | null>(null);
 
   const authHeaders = { Authorization: `Bearer ${token}` };
 
@@ -230,7 +232,25 @@ export function AlertsPanel({ token }: { token: string }) {
                   <button onClick={() => alertAction(a.id, "convert-incident")} className="inline-flex items-center gap-1 rounded bg-rose-600/20 border border-rose-500/40 px-2 py-1 text-[11px] text-rose-300">
                     <ShieldAlert className="w-3 h-3" /> Convert to Incident
                   </button>
+                  {a.playbook && (
+                    <button
+                      onClick={() => setSelectedAlert(selectedAlert?.id === a.id ? null : a)}
+                      className="rounded border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[11px] text-sky-300"
+                    >
+                      {selectedAlert?.id === a.id ? "Hide Playbook" : "Response Playbook"}
+                    </button>
+                  )}
                 </div>
+                {selectedAlert?.id === a.id && a.playbook && (
+                  <div className="mt-2 rounded-lg border border-sky-500/30 bg-sky-950/30 p-3 space-y-1.5">
+                    <div className="text-xs font-semibold text-sky-300">{a.playbook.title}</div>
+                    <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-200">
+                      {a.playbook.steps.map((st, idx) => (
+                        <li key={idx}>{st}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
               </div>
               {a.snapshot_key && (
                 <img
