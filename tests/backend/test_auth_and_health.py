@@ -216,3 +216,5 @@ def test_public_register_requires_name_email_and_terms(client: TestClient):
     env_res = client.get("/api/v1/environment", headers=op_headers)
     assert env_res.status_code == 200
     assert "heat_risk" in env_res.json()
+    assert "stale" in env_res.json()
+    assert "fetched_at" in env_res.json()

@@ -295,14 +295,34 @@ export function ZonesPanel({ token, live }: Props) {
                   setZoneName("Main Exit Corridor");
                   setMaxOcc(15);
                   setDensityLimit(2.5);
+                } else if (t === "high_density") {
+                  setZoneName("High-Density Gathering");
+                  setMaxOcc(40);
+                  setDensityLimit(3.0);
+                } else if (t === "emergency") {
+                  setZoneName("Emergency Assembly");
+                  setMaxOcc(20);
+                  setDensityLimit(2.0);
+                } else if (t === "medical") {
+                  setZoneName("Medical Aid Zone");
+                  setMaxOcc(10);
+                  setDensityLimit(1.5);
+                } else if (t === "queue") {
+                  setZoneName("Queue Corridor");
+                  setMaxOcc(25);
+                  setDensityLimit(2.8);
                 }
               }}
               className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
             >
               <option value="normal">Normal</option>
+              <option value="high_density">High Density</option>
               <option value="danger">Danger</option>
               <option value="restricted">Restricted</option>
               <option value="entry_exit">Entry/Exit</option>
+              <option value="emergency">Emergency</option>
+              <option value="medical">Medical</option>
+              <option value="queue">Queue</option>
             </select>
             <input type="number" step="0.5" value={areaSqm} onChange={(e) => setAreaSqm(Number(e.target.value))} placeholder="Area m²" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
             <input type="number" value={maxOcc} onChange={(e) => setMaxOcc(Number(e.target.value))} placeholder="Max Occupancy" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />

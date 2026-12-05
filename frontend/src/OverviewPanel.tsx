@@ -24,6 +24,8 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
   >([]);
   const [envData, setEnvData] = useState<{
     available: boolean;
+    stale?: boolean;
+    fetched_at?: string | null;
     temperature_c: number | null;
     humidity_pct: number | null;
     heat_risk: string;
@@ -96,14 +98,27 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
             <span>3s WS</span>
           </div>
 
-          {envData?.available && envData.temperature_c !== null && (
-            <div
-              title={`Humidity: ${envData.humidity_pct ?? "--"}% · Heat risk: ${envData.heat_risk}`}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-mono-data ${ctrlCls}`}
-            >
-              <Thermometer className="w-3.5 h-3.5 text-amber-400" />
-              <span>{envData.temperature_c}°C · Heat: {envData.heat_risk}</span>
-            </div>
+          {envData && (
+            envData.available && envData.temperature_c !== null ? (
+              <div
+                title={`Humidity: ${envData.humidity_pct ?? "--"}% · Heat: ${envData.heat_risk}${envData.stale ? " (STALE)" : ""}${envData.fetched_at ? ` · Updated ${new Date(envData.fetched_at).toLocaleTimeString()}` : ""}`}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-mono-data ${ctrlCls}`}
+              >
+                <Thermometer className={`w-3.5 h-3.5 ${envData.stale ? "text-rose-400" : "text-amber-400"}`} />
+                <span>
+                  {envData.temperature_c}°C · Heat: {envData.heat_risk}
+                  {envData.stale ? " (Stale)" : ""}
+                </span>
+              </div>
+            ) : (
+              <div
+                title="Environmental telemetry unavailable"
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-mono-data ${ctrlCls} text-amber-400`}
+              >
+                <Thermometer className="w-3.5 h-3.5" />
+                <span>Env: Unavailable</span>
+              </div>
+            )
           )}
 
           <button

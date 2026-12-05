@@ -20,8 +20,10 @@ import {
   ShieldAlert,
   Users,
   UserCog,
+  Activity,
 } from "lucide-react";
 import { AccountPanel } from "./AccountPanel";
+import { SystemHealthPanel } from "./SystemHealthPanel";
 import { CameraWall } from "./CameraWall";
 import { ZonesPanel, type LiveTelemetry } from "./ZonesPanel";
 import { AlertsPanel } from "./AlertsPanel";
@@ -67,7 +69,8 @@ type NavTab =
   | "incidents"
   | "responders"
   | "analytics"
-  | "account";
+  | "account"
+  | "health";
 
 export default function App() {
   if (window.location.pathname === "/debug") {
@@ -516,6 +519,7 @@ export default function App() {
     { id: "incidents", label: "Incidents", icon: <ShieldAlert className="w-4 h-4 shrink-0" /> },
     { id: "responders", label: "Responders", icon: <Users className="w-4 h-4 shrink-0" /> },
     { id: "analytics", label: "Analytics", icon: <BarChart3 className="w-4 h-4 shrink-0" /> },
+    { id: "health", label: "System Health", icon: <Activity className="w-4 h-4 shrink-0" /> },
     { id: "account", label: "Account & Users", icon: <UserCog className="w-4 h-4 shrink-0" /> },
   ];
 
@@ -683,6 +687,8 @@ export default function App() {
             <RespondersPanel token={token} />
           ) : tab === "account" ? (
             <AccountPanel token={token} />
+          ) : tab === "health" ? (
+            <SystemHealthPanel token={token} />
           ) : (
             <AnalyticsPanel token={token} />
           )}

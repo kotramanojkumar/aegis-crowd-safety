@@ -1,6 +1,7 @@
 """Health, audit log, and venue settings endpoints."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 import time
@@ -208,6 +209,8 @@ def get_environment_telemetry(
     if os.getenv("PYTEST_CURRENT_TEST"):
         return {
             "available": False,
+            "stale": True,
+            "fetched_at": None,
             "source": "open-meteo",
             "lat": lat,
             "lng": lng,
@@ -236,6 +239,8 @@ def get_environment_telemetry(
                 heat_risk = "elevated"
         result = {
             "available": True,
+            "stale": False,
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
             "source": "open-meteo",
             "lat": lat,
             "lng": lng,
@@ -248,8 +253,14 @@ def get_environment_telemetry(
         _env_cache[key] = (now, result)
         return result
     except Exception:
+        if cached:
+            stale_copy = dict(cached[1])
+            stale_copy["stale"] = True
+            return stale_copy
         return {
             "available": False,
+            "stale": True,
+            "fetched_at": None,
             "source": "open-meteo",
             "lat": lat,
             "lng": lng,

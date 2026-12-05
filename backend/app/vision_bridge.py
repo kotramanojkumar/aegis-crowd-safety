@@ -136,6 +136,8 @@ def get_worker_health_list() -> list[dict]:
                 "fps": round(float(m.fps), 2),
                 "latency_ms": round(float(m.inference_ms), 2),
                 "tracks_count": int(m.tracks_count),
+                "dropped_frames": int(getattr(m, "dropped_frames", 0)),
+                "blur_score": float(getattr(m, "blur_score", 0.0)),
                 "last_error": m.last_error or "",
                 "last_frame_ts": float(getattr(m, "last_frame_ts", 0.0)),
             }

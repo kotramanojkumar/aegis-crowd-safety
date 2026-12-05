@@ -17,7 +17,10 @@ router = APIRouter(prefix="/api/v1", tags=["zones-tripwires"])
 class ZoneCreate(BaseModel):
     camera_id: str
     name: str = Field(min_length=2, max_length=100)
-    zone_type: str = Field(default="normal", pattern="^(normal|danger|restricted|entry_exit|monitoring)$")
+    zone_type: str = Field(
+        default="normal",
+        pattern="^(normal|high_density|danger|restricted|entry_exit|emergency|medical|queue|monitoring)$",
+    )
     polygon_norm: list[list[float]] = Field(min_length=3)
     area_sqm: float = Field(default=20.0, gt=0.1, le=100000.0)
     max_occupancy: int = Field(default=30, ge=1, le=50000)
@@ -28,7 +31,10 @@ class ZoneCreate(BaseModel):
 
 class ZoneUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=100)
-    zone_type: str | None = Field(default=None, pattern="^(normal|danger|restricted|entry_exit|monitoring)$")
+    zone_type: str | None = Field(
+        default=None,
+        pattern="^(normal|high_density|danger|restricted|entry_exit|emergency|medical|queue|monitoring)$",
+    )
     polygon_norm: list[list[float]] | None = Field(default=None, min_length=3)
     area_sqm: float | None = Field(default=None, gt=0.1, le=100000.0)
     max_occupancy: int | None = Field(default=None, ge=1, le=50000)
@@ -91,6 +97,23 @@ def list_zones(
     return {"items": [_serialize_zone(z) for z in q.all()]}
 
 
+def _validate_polygon_norm(polygon: list[list[float]]) -> None:
+    if len(polygon) < 3:
+        raise HTTPException(status_code=422, detail="Zone polygon must have at least 3 vertices")
+    for pt in polygon:
+        if len(pt) != 2 or not (0.0 <= pt[0] <= 1.0 and 0.0 <= pt[1] <= 1.0):
+            raise HTTPException(status_code=422, detail="Polygon vertices must be normalized [x, y] in [0, 1]")
+    # Shoelace area check to reject zero-area / collinear polygons
+    area = 0.0
+    n = len(polygon)
+    for i in range(n):
+        x1, y1 = polygon[i]
+        x2, y2 = polygon[(i + 1) % n]
+        area += x1 * y2 - x2 * y1
+    if abs(area) * 0.5 < 1e-4:
+        raise HTTPException(status_code=422, detail="Zone polygon area is too small or degenerate")
+
+
 @router.post("/zones", status_code=status.HTTP_201_CREATED)
 def create_zone(
     body: ZoneCreate,
@@ -100,6 +123,7 @@ def create_zone(
 ) -> dict:
     if not db.query(Camera).filter(Camera.id == body.camera_id).first():
         raise HTTPException(status_code=404, detail="Camera not found")
+    _validate_polygon_norm(body.polygon_norm)
     zone = Zone(**body.model_dump())
     db.add(zone)
     db.commit()
@@ -128,6 +152,8 @@ def update_zone(
     zone = db.query(Zone).filter(Zone.id == zone_id).first()
     if not zone:
         raise HTTPException(status_code=404, detail="Zone not found")
+    if body.polygon_norm is not None:
+        _validate_polygon_norm(body.polygon_norm)
     for field, val in body.model_dump(exclude_none=True).items():
         setattr(zone, field, val)
     db.commit()

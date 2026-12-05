@@ -44,6 +44,8 @@ class CameraMetrics:
     fps: float = 0.0
     inference_ms: float = 0.0
     tracks_count: int = 0
+    dropped_frames: int = 0
+    blur_score: float = 0.0
     status: str = "offline"
     last_error: str = ""
     tracks: list[TrackedPerson] = field(default_factory=list)
@@ -260,13 +262,23 @@ def test_source_connection(source_type: str, source_uri: str) -> tuple[bool, dic
             return False, {"error": "Unable to read uploaded photo file."}
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         h, w = frame.shape[:2]
-        brightness = round(float(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).mean()), 1)
-        suitability = "good" if (40.0 <= brightness <= 220.0 and w >= 640) else ("low_light" if brightness < 40.0 else "fair")
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        brightness = round(float(gray.mean()), 1)
+        blur_score = round(float(cv2.Laplacian(gray, cv2.CV_64F).var()), 1)
+        if blur_score < 25.0:
+            suitability = "blurry"
+        elif brightness < 40.0:
+            suitability = "low_light"
+        elif w >= 640 and brightness <= 220.0:
+            suitability = "good"
+        else:
+            suitability = "fair"
         return True, {
             "width": w,
             "height": h,
             "latency_ms": latency_ms,
             "brightness": brightness,
+            "blur_score": blur_score,
             "suitability": suitability,
             "backend": "image",
         }
@@ -282,13 +294,23 @@ def test_source_connection(source_type: str, source_uri: str) -> tuple[bool, dic
             return False, {"error": hint}
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         h, w = frame.shape[:2]
-        brightness = round(float(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).mean()), 1)
-        suitability = "good" if (40.0 <= brightness <= 220.0 and w >= 640) else ("low_light" if brightness < 40.0 else "fair")
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        brightness = round(float(gray.mean()), 1)
+        blur_score = round(float(cv2.Laplacian(gray, cv2.CV_64F).var()), 1)
+        if blur_score < 25.0:
+            suitability = "blurry"
+        elif brightness < 40.0:
+            suitability = "low_light"
+        elif w >= 640 and brightness <= 220.0:
+            suitability = "good"
+        else:
+            suitability = "fair"
         return True, {
             "width": w,
             "height": h,
             "latency_ms": latency_ms,
             "brightness": brightness,
+            "blur_score": blur_score,
             "suitability": suitability,
             "backend": bname,
         }
@@ -427,6 +449,7 @@ class CameraStreamWorker:
                                 cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                                 ok, frame = cap.read()
                             if not ok or frame is None:
+                                self.metrics.dropped_frames += 1
                                 if time.monotonic() - last_good_ts >= 5.0:
                                     self.metrics.status = "offline"
                                     self.metrics.fps = 0.0

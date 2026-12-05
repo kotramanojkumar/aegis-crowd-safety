@@ -104,3 +104,30 @@ def test_zone_tripwire_crud_and_ws_live(authed_client):
         msg = ws.receive_json()
         assert msg["type"] == "telemetry.update"
         assert "venue" in msg["payload"]
+
+    # New zone types accepted
+    for zt in ("high_density", "emergency", "medical", "queue"):
+        zr = tc.post(
+            "/api/v1/zones",
+            headers=headers,
+            json={
+                "camera_id": cam["id"],
+                "name": f"Zone {zt}",
+                "zone_type": zt,
+                "polygon_norm": [[0.1, 0.1], [0.4, 0.1], [0.4, 0.4], [0.1, 0.4]],
+            },
+        )
+        assert zr.status_code == 201
+
+    # Degenerate collinear polygon rejected
+    bad_poly = tc.post(
+        "/api/v1/zones",
+        headers=headers,
+        json={
+            "camera_id": cam["id"],
+            "name": "Degenerate Zone",
+            "zone_type": "normal",
+            "polygon_norm": [[0.1, 0.1], [0.2, 0.2], [0.3, 0.3]],
+        },
+    )
+    assert bad_poly.status_code == 422
