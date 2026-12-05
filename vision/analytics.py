@@ -69,6 +69,12 @@ class ZoneMetrics:
     atzri_trend: str = "stable"
     atzri_reasons: list[str] = field(default_factory=list)
     atzri_components: dict[str, float] = field(default_factory=dict)
+    camera_score: float = 0.0
+    env_contribution: float = 0.0
+    env_status: str = "missing"
+    env_quality: float = 0.0
+    env_source: str = "open-meteo"
+    env_timestamp: str | None = None
     reliability: float = 1.0
 
 

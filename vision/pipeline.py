@@ -552,6 +552,12 @@ class CameraStreamWorker:
                             z_m.atzri_trend = az.trend
                             z_m.atzri_reasons = az.reasons
                             z_m.atzri_components = az.components
+                            z_m.camera_score = az.camera_score
+                            z_m.env_contribution = az.env_contribution
+                            z_m.env_status = az.env_status
+                            z_m.env_quality = az.env_quality
+                            z_m.env_source = az.env_source
+                            z_m.env_timestamp = az.env_timestamp
                             z_m.reliability = az.reliability
                     violations = self.analytics.evaluate_rules(zm, zones, rules)
 

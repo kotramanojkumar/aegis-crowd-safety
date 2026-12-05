@@ -479,6 +479,12 @@ def get_live_telemetry(db: Session) -> dict:
                         "atzri_trend": zm.atzri_trend,
                         "atzri_reasons": zm.atzri_reasons,
                         "atzri_components": zm.atzri_components,
+                        "camera_score": getattr(zm, "camera_score", zm.atzri_score),
+                        "env_contribution": getattr(zm, "env_contribution", 0.0),
+                        "env_status": getattr(zm, "env_status", "missing"),
+                        "env_quality": getattr(zm, "env_quality", 0.0),
+                        "env_source": getattr(zm, "env_source", "open-meteo"),
+                        "env_timestamp": getattr(zm, "env_timestamp", None),
                         "reliability": zm.reliability,
                     }
                 )

@@ -15,6 +15,10 @@ export interface ATZRIZoneTelemetry {
   atzri_trend?: string;
   atzri_reasons?: string[];
   atzri_components?: Record<string, number>;
+  camera_score?: number;
+  env_contribution?: number;
+  env_status?: string;
+  env_quality?: number;
   reliability?: number;
 }
 
@@ -78,13 +82,22 @@ export function ATZRIPanel({ live }: { live: LiveTelemetry | null }) {
                 </div>
 
                 {z.atzri_components && (
-                  <div className="grid grid-cols-7 gap-1 text-center text-[10px]">
-                    {Object.entries(z.atzri_components).map(([k, v]) => (
-                      <div key={k} className="rounded bg-slate-950 border border-slate-800 py-1.5">
-                        <div className="text-slate-400 font-semibold">{k}</div>
-                        <div className="text-sky-300">{typeof v === "number" ? v.toFixed(2) : "—"}</div>
-                      </div>
-                    ))}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                      <span>Camera Score: <strong className="text-white">{z.camera_score ?? score ?? "—"}</strong></span>
+                      <span>
+                        Env Boost: <strong className="text-amber-300">+{z.env_contribution ?? 0}</strong>{" "}
+                        ({z.env_status ?? "missing"}, Q={z.env_quality ?? 0})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 sm:grid-cols-8 gap-1 text-center text-[10px]">
+                      {Object.entries(z.atzri_components).map(([k, v]) => (
+                        <div key={k} className="rounded bg-slate-950 border border-slate-800 py-1.5">
+                          <div className="text-slate-400 font-semibold">{k}</div>
+                          <div className="text-sky-300">{typeof v === "number" ? v.toFixed(2) : "—"}</div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
 

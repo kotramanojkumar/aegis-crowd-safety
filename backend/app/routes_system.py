@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from vision.atzri import EnvironmentSignal, compute_heat_index_c
+
 from .audit import record_audit
 from .config import get_settings
 from .db import get_db
@@ -193,13 +195,35 @@ def update_venue_settings(
 _env_cache: dict[str, tuple[float, dict]] = {}
 
 
+def get_latest_environment_signal() -> EnvironmentSignal:
+    """Return the latest cached EnvironmentSignal without blocking vision workers."""
+    if not _env_cache:
+        return EnvironmentSignal(available=False, stale=True, quality=0.0)
+    latest_ts, payload = max(_env_cache.values(), key=lambda x: x[0])
+    is_stale = bool(payload.get("stale", False)) or ((time.monotonic() - latest_ts) >= 300.0)
+    return EnvironmentSignal(
+        available=bool(payload.get("available", False)),
+        stale=is_stale,
+        source=str(payload.get("source", "open-meteo")),
+        fetched_at=payload.get("fetched_at"),
+        temperature_c=payload.get("temperature_c"),
+        apparent_temperature_c=payload.get("apparent_temperature_c"),
+        humidity_pct=payload.get("humidity_pct"),
+        heat_index_c=payload.get("heat_index_c"),
+        us_aqi=payload.get("us_aqi"),
+        weather_code=payload.get("weather_code"),
+        severe_weather=bool(payload.get("severe_weather", False)),
+        quality=0.4 if is_stale else float(payload.get("quality", 0.0)),
+    )
+
+
 @protected_router.get("/environment")
 def get_environment_telemetry(
     lat: float = 12.9716,
     lng: float = 77.5946,
     admin: AdminAccount = Depends(get_current_admin),
 ) -> dict:
-    """Fetch live weather & heat-stress telemetry from Open-Meteo (cached 5 min)."""
+    """Fetch live weather, heat index & AQI telemetry from Open-Meteo (cached 5 min)."""
     key = f"{round(lat, 2)},{round(lng, 2)}"
     now = time.monotonic()
     cached = _env_cache.get(key)
@@ -210,44 +234,76 @@ def get_environment_telemetry(
         return {
             "available": False,
             "stale": True,
+            "quality": 0.0,
             "fetched_at": None,
             "source": "open-meteo",
             "lat": lat,
             "lng": lng,
             "temperature_c": None,
             "apparent_temperature_c": None,
+            "heat_index_c": None,
             "humidity_pct": None,
             "wind_kmh": None,
+            "us_aqi": None,
+            "weather_code": None,
+            "severe_weather": False,
             "heat_risk": "unknown",
         }
 
-    url = (
+    weather_url = (
         f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lng}"
         "&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code"
     )
+    aqi_url = (
+        f"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat}&longitude={lng}"
+        "&current=us_aqi"
+    )
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "CrowdGuardAI/2.0"})
+        req = urllib.request.Request(weather_url, headers={"User-Agent": "CrowdGuardAI/2.0"})
         with urllib.request.urlopen(req, timeout=4) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
         cur = payload.get("current", {})
+        temp_c = cur.get("temperature_2m")
+        hum_pct = cur.get("relative_humidity_2m")
         app_temp = cur.get("apparent_temperature")
+        hi_c = compute_heat_index_c(temp_c, hum_pct)
+        w_code = cur.get("weather_code")
+        severe = bool(w_code is not None and int(w_code) >= 95)
+
+        us_aqi = None
+        try:
+            aqi_req = urllib.request.Request(aqi_url, headers={"User-Agent": "CrowdGuardAI/2.0"})
+            with urllib.request.urlopen(aqi_req, timeout=3) as aresp:
+                apayload = json.loads(aresp.read().decode("utf-8"))
+                us_aqi = apayload.get("current", {}).get("us_aqi")
+        except Exception:
+            us_aqi = None
+
         heat_risk = "low"
-        if app_temp is not None:
-            if app_temp >= 40:
+        peak_heat = max([v for v in (app_temp, hi_c) if v is not None], default=None)
+        if peak_heat is not None:
+            if peak_heat >= 40:
                 heat_risk = "critical"
-            elif app_temp >= 34:
+            elif peak_heat >= 34:
                 heat_risk = "elevated"
+
+        quality = 1.0 if us_aqi is not None else 0.7
         result = {
             "available": True,
             "stale": False,
+            "quality": quality,
             "fetched_at": datetime.now(timezone.utc).isoformat(),
             "source": "open-meteo",
             "lat": lat,
             "lng": lng,
-            "temperature_c": cur.get("temperature_2m"),
+            "temperature_c": temp_c,
             "apparent_temperature_c": app_temp,
-            "humidity_pct": cur.get("relative_humidity_2m"),
+            "heat_index_c": hi_c,
+            "humidity_pct": hum_pct,
             "wind_kmh": cur.get("wind_speed_10m"),
+            "us_aqi": us_aqi,
+            "weather_code": w_code,
+            "severe_weather": severe,
             "heat_risk": heat_risk,
         }
         _env_cache[key] = (now, result)
@@ -256,17 +312,23 @@ def get_environment_telemetry(
         if cached:
             stale_copy = dict(cached[1])
             stale_copy["stale"] = True
+            stale_copy["quality"] = 0.4
             return stale_copy
         return {
             "available": False,
             "stale": True,
+            "quality": 0.0,
             "fetched_at": None,
             "source": "open-meteo",
             "lat": lat,
             "lng": lng,
             "temperature_c": None,
             "apparent_temperature_c": None,
+            "heat_index_c": None,
             "humidity_pct": None,
             "wind_kmh": None,
+            "us_aqi": None,
+            "weather_code": None,
+            "severe_weather": False,
             "heat_risk": "unavailable",
         }
