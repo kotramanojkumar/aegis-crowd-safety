@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
 from . import db as db_mod
+from .routes_ai import router as ai_router
 from .routes_alerts import router as alerts_router
 from .routes_analytics import router as analytics_router
 from .routes_auth import router as auth_router
@@ -20,6 +21,9 @@ from .routes_cameras import router as cameras_router
 from .routes_groups import router as groups_router
 from .routes_incidents import router as incidents_router
 from .routes_mobile import router as mobile_router
+from .routes_orgs_venues import router as orgs_venues_router
+from .routes_playbooks import router as playbooks_router
+from .routes_responder_pwa import router as pwa_router
 from .routes_responders import router as responders_router
 from .routes_system import protected_router as system_router
 from .routes_system import public_router
@@ -35,6 +39,12 @@ async def lifespan(app: FastAPI):
     # Ensure tables exist in local dev/test mode when Alembic hasn't been invoked separately.
     db_mod.Base.metadata.create_all(bind=db_mod.engine)
     db_mod.ensure_sqlite_columns(db_mod.engine)
+    from .playbook_templates import ensure_default_playbooks
+    from .rbac import ensure_default_rbac
+
+    with db_mod.SessionLocal() as _seed_db:
+        ensure_default_playbooks(_seed_db)
+        ensure_default_rbac(_seed_db)
     if not os.getenv("PYTEST_CURRENT_TEST"):
         db = db_mod.SessionLocal()
         try:
@@ -69,8 +79,12 @@ def create_app() -> FastAPI:
     app.include_router(mobile_router)
     app.include_router(zones_router)
     app.include_router(alerts_router)
+    app.include_router(ai_router)
     app.include_router(analytics_router)
     app.include_router(incidents_router)
+    app.include_router(orgs_venues_router)
+    app.include_router(playbooks_router)
+    app.include_router(pwa_router)
     app.include_router(responders_router)
     app.include_router(ws_router)
     app.include_router(system_router)

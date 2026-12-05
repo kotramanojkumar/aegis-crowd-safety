@@ -21,6 +21,7 @@ import {
   Users,
   UserCog,
   Activity,
+  BookOpen,
 } from "lucide-react";
 import { AccountPanel } from "./AccountPanel";
 import { SystemHealthPanel } from "./SystemHealthPanel";
@@ -29,12 +30,15 @@ import { ZonesPanel, type LiveTelemetry } from "./ZonesPanel";
 import { AlertsPanel } from "./AlertsPanel";
 import { PhoneConnect } from "./PhoneConnect";
 import { ResponderPage } from "./ResponderPage";
+import { ResponderPwaApp } from "./ResponderPwaApp";
 import { AnalyticsPanel } from "./AnalyticsPanel";
 import { DebugPage } from "./DebugPage";
 import { ATZRIPanel } from "./ATZRIPanel";
 import { OverviewPanel } from "./OverviewPanel";
 import { GroupsPanel } from "./GroupsPanel";
 import { IncidentsPanel } from "./IncidentsPanel";
+import { OrgsVenuesPanel } from "./OrgsVenuesPanel";
+import { PlaybooksPanel } from "./PlaybooksPanel";
 import { RespondersPanel } from "./RespondersPanel";
 import { MagnificationDock, type DockItemData } from "./components/MagnificationDock";
 import { LandingPage } from "./LandingPage";
@@ -67,7 +71,9 @@ type NavTab =
   | "atzri"
   | "alerts"
   | "incidents"
+  | "playbooks"
   | "responders"
+  | "orgs"
   | "analytics"
   | "account"
   | "health";
@@ -78,6 +84,9 @@ export default function App() {
   }
   if (window.location.pathname === "/connect") {
     return <PhoneConnect />;
+  }
+  if (window.location.pathname === "/responder") {
+    return <ResponderPwaApp />;
   }
   if (window.location.pathname.startsWith("/respond/")) {
     const respToken = window.location.pathname.replace("/respond/", "");
@@ -98,6 +107,8 @@ export default function App() {
   const initialTab = (new URLSearchParams(window.location.search).get("tab") || "overview") as NavTab;
   const [tab, setTab] = useState<NavTab>(initialTab);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [venuesList, setVenuesList] = useState<Array<{ id: string; name: string }>>([]);
+  const [activeVenueId, setActiveVenueId] = useState<string>("");
   const [darkMode, setDarkMode] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true
@@ -164,9 +175,11 @@ export default function App() {
         return r.ok ? r.json() : null;
       }),
       fetch("/api/v1/analytics/live", { headers }).then((r) => (r.ok ? r.json() : null)),
-    ]).then(([h, l]) => {
+      fetch("/api/v1/venues", { headers }).then((r) => (r.ok ? r.json() : null)),
+    ]).then(([h, l, v]) => {
       if (h) setHealth(h);
       if (l) setLive(l);
+      if (v && v.items) setVenuesList(v.items);
     });
 
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -517,7 +530,9 @@ export default function App() {
     { id: "atzri", label: "ATZRI Risk", icon: <img src="/icons/atzri.svg" alt="" className="w-4 h-4 shrink-0" /> },
     { id: "alerts", label: "Alert Centre", icon: <Bell className="w-4 h-4 shrink-0" />, badge: live?.venue.active_alerts || 0 },
     { id: "incidents", label: "Incidents", icon: <ShieldAlert className="w-4 h-4 shrink-0" /> },
+    { id: "playbooks", label: "Playbooks", icon: <BookOpen className="w-4 h-4 shrink-0" /> },
     { id: "responders", label: "Responders", icon: <Users className="w-4 h-4 shrink-0" /> },
+    { id: "orgs", label: "Orgs & Venues", icon: <Building2 className="w-4 h-4 shrink-0" /> },
     { id: "analytics", label: "Analytics", icon: <BarChart3 className="w-4 h-4 shrink-0" /> },
     { id: "health", label: "System Health", icon: <Activity className="w-4 h-4 shrink-0" /> },
     { id: "account", label: "Account & Users", icon: <UserCog className="w-4 h-4 shrink-0" /> },
@@ -622,6 +637,28 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {venuesList.length > 0 && (
+              <select
+                aria-label="Active Venue Selector"
+                value={activeVenueId}
+                onChange={async (e) => {
+                  const nextId = e.target.value;
+                  if (!nextId) {
+                    setActiveVenueId("");
+                    return;
+                  }
+                  const res = await fetch(`/api/v1/venues/${nextId}/switch`, {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${token}` },
+                  });
+                  if (res.ok) setActiveVenueId(nextId);
+                }}
+                className={`rounded-lg border px-2 py-1 text-xs ${darkMode ? "border-slate-800 bg-slate-900 text-slate-200" : "border-slate-300 bg-white text-slate-800"}`}
+              >
+                <option value="">All Authorized Venues</option>
+                {venuesList.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select>
+            )}
             <span className="hidden lg:inline text-xs font-mono-data text-gray-400 px-2 whitespace-nowrap">{clock}</span>
 
             <button
@@ -678,13 +715,25 @@ export default function App() {
           ) : tab === "zones" ? (
             <ZonesPanel token={token} live={live} />
           ) : tab === "atzri" ? (
-            <ATZRIPanel live={live} />
+            <ATZRIPanel live={live} token={token} />
           ) : tab === "alerts" ? (
             <AlertsPanel token={token} />
           ) : tab === "incidents" ? (
             <IncidentsPanel token={token} />
+          ) : tab === "playbooks" ? (
+            <PlaybooksPanel token={token} />
           ) : tab === "responders" ? (
             <RespondersPanel token={token} />
+          ) : tab === "orgs" ? (
+            <OrgsVenuesPanel
+              token={token}
+              activeVenueId={activeVenueId}
+              onVenuesUpdated={() => {
+                fetch("/api/v1/venues", { headers: { Authorization: `Bearer ${token}` } })
+                  .then((r) => (r.ok ? r.json() : null))
+                  .then((v) => v?.items && setVenuesList(v.items));
+              }}
+            />
           ) : tab === "account" ? (
             <AccountPanel token={token} />
           ) : tab === "health" ? (

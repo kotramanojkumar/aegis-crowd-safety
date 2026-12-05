@@ -1,4 +1,5 @@
-import { BrainCircuit, TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BrainCircuit, TrendingUp, TrendingDown, Minus, Cpu, AlertTriangle, CheckCircle2 } from "lucide-react";
 import type { LiveTelemetry } from "./ZonesPanel";
 
 export interface ATZRIZoneTelemetry {
@@ -22,8 +23,41 @@ export interface ATZRIZoneTelemetry {
   reliability?: number;
 }
 
-export function ATZRIPanel({ live }: { live: LiveTelemetry | null }) {
+export function ATZRIPanel({ live, token }: { live: LiveTelemetry | null; token?: string }) {
   const zones = (live?.zones || []) as ATZRIZoneTelemetry[];
+  const [modelsSummary, setModelsSummary] = useState<{ cpu_percent: number; process_ram_mb: number; models: Array<{ model_id: string; version: string; runtime: string; status: string; mean_latency_ms: number; p95_latency_ms: number }> } | null>(null);
+  const [zoneIntel, setZoneIntel] = useState<Array<{
+    zone_id: string;
+    name: string;
+    prediction: { horizons: Array<{ horizon_min: number; predicted_occupancy: number; congestion_probability: number; confidence: number }> };
+    anomaly: { anomaly_detected: boolean; anomaly_score: number; anomaly_type: string; verification?: { decision: string } | null };
+    atzri_v2: { score: number; level: string; confidence: number; camera_quality: string; predictive_boost: number; anomaly_boost: number };
+  }>>([]);
+
+  async function loadAiIntel() {
+    if (!token) return;
+    const h = { Authorization: `Bearer ${token}` };
+    const [mRes, zRes] = await Promise.all([
+      fetch("/api/v1/ai/models", { headers: h }),
+      fetch("/api/v1/ai/zones/intelligence", { headers: h }),
+    ]);
+    if (mRes.ok) setModelsSummary(await mRes.json());
+    if (zRes.ok) setZoneIntel((await zRes.json()).zones || []);
+  }
+
+  useEffect(() => {
+    loadAiIntel();
+  }, [token, zones.length]);
+
+  async function verifyAnomaly(zoneId: string, decision: "confirmed" | "dismissed") {
+    if (!token) return;
+    await fetch(`/api/v1/ai/anomalies/${zoneId}/verify`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ decision, note: `Operator ${decision} from ATZRI AI panel` }),
+    });
+    await loadAiIntel();
+  }
 
   return (
     <div className="space-y-6">
@@ -112,6 +146,77 @@ export function ATZRIPanel({ live }: { live: LiveTelemetry | null }) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Phase 4: Multi-Model Registry & Predictive Congestion Intelligence */}
+      {modelsSummary && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-emerald-400" /> AI Model Registry &amp; Runtime Health
+            </h3>
+            <span className="text-xs text-slate-400">
+              CPU: <strong className="text-white">{modelsSummary.cpu_percent}%</strong> · RAM: <strong className="text-white">{modelsSummary.process_ram_mb} MB</strong>
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-2">
+            {modelsSummary.models.map((m) => (
+              <div key={m.model_id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 text-xs space-y-1">
+                <div className="font-semibold text-white truncate">{m.model_id}</div>
+                <div className="text-[10px] text-slate-400">v{m.version} · {m.runtime}</div>
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-emerald-300 uppercase">{m.status}</span>
+                  <span className="text-sky-300">{m.mean_latency_ms}ms (p95 {m.p95_latency_ms}ms)</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {zoneIntel.length > 0 && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-white">Predictive Congestion (1m / 3m / 5m) &amp; Anomaly Verification</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {zoneIntel.map((zi) => (
+              <div key={zi.zone_id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3.5 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-white">{zi.name}</span>
+                  <span className="text-sky-300">
+                    ATZRI v2: <strong>{zi.atzri_v2.score}</strong> ({zi.atzri_v2.level}, Conf {Math.round(zi.atzri_v2.confidence * 100)}%, Cam {zi.atzri_v2.camera_quality})
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {zi.prediction.horizons.map((h) => (
+                    <div key={h.horizon_min} className="rounded bg-slate-900 border border-slate-800 p-2 text-center">
+                      <div className="text-[10px] text-slate-400">+{h.horizon_min}m Horizon</div>
+                      <div className="font-bold text-white">{h.predicted_occupancy} ppl</div>
+                      <div className="text-[10px] text-amber-300">Prob {Math.round(h.congestion_probability * 100)}%</div>
+                    </div>
+                  ))}
+                </div>
+                {zi.anomaly.anomaly_detected && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+                    <span className="flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                      Anomaly: {zi.anomaly.anomaly_type} ({zi.anomaly.anomaly_score})
+                    </span>
+                    {zi.anomaly.verification ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold uppercase">
+                        <CheckCircle2 className="w-3 h-3" /> {zi.anomaly.verification.decision}
+                      </span>
+                    ) : (
+                      <div className="flex gap-1.5">
+                        <button onClick={() => verifyAnomaly(zi.zone_id, "confirmed")} className="rounded bg-amber-600 px-2 py-0.5 text-white">Confirm</button>
+                        <button onClick={() => verifyAnomaly(zi.zone_id, "dismissed")} className="rounded border border-slate-600 px-2 py-0.5 text-slate-200">Dismiss</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

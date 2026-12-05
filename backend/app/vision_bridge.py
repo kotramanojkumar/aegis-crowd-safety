@@ -268,6 +268,25 @@ def _on_vision_alert(camera_id: str, violation: AlertViolation, snap_key: str, c
             clip_key=clip_key,
         )
         db.add(alert)
+        db.flush()
+
+        # Automatically create or correlate an incident for qualifying high-risk alerts
+        qualifying_types = {"restricted", "danger", "exit_congestion", "fall", "fight", "fire_smoke"}
+        if alert.severity == "critical" or alert.alert_type in qualifying_types:
+            from .routes_incidents import create_or_correlate_incident_from_alert
+
+            create_or_correlate_incident_from_alert(
+                db,
+                alert,
+                actor="vision",
+                contributing_factors=[
+                    f"alert:{alert.alert_type}",
+                    f"measured:{round(float(alert.measured_value or 0.0), 2)}",
+                    f"threshold:{round(float(alert.threshold_value or 0.0), 2)}",
+                ],
+                signal_confidence=0.85,
+                signal_freshness="live",
+            )
         db.commit()
     finally:
         db.close()

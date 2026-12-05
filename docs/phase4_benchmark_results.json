@@ -1,0 +1,52 @@
+{
+  "benchmark_version": "4.0",
+  "scenario_type": "controlled_synthetic_sequence",
+  "samples_evaluated": 28,
+  "hardware": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel"
+  },
+  "performance": {
+    "mean_pipeline_ms": 0.079,
+    "p95_pipeline_ms": 0.117,
+    "process_ram_mb": 21.2
+  },
+  "ablation_results": {
+    "A_baseline_threshold": {
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.75,
+      "false_positive_rate": 0.0
+    },
+    "B_density_only": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "false_positive_rate": 0.0
+    },
+    "C_flow_only": {
+      "precision": 0.625,
+      "recall": 1.0,
+      "f1": 0.769,
+      "false_positive_rate": 0.333
+    },
+    "D_multi_signal": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "false_positive_rate": 0.0
+    },
+    "E_adaptive_multi_signal": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "false_positive_rate": 0.0
+    },
+    "F_confidence_aware_adaptive": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "false_positive_rate": 0.0
+    }
+  }
+}

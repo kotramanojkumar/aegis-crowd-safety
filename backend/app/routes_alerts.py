@@ -338,32 +338,14 @@ def convert_alert_to_incident(
     alert = db.query(Alert).filter(Alert.id == alert_id).first()
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
-    existing = db.query(Incident).filter(Incident.alert_id == alert.id).first()
-    if existing:
-        return {"incident_id": existing.id, "code": existing.code, "status": existing.status}
+    from .routes_incidents import create_or_correlate_incident_from_alert
 
-    code = f"INC-{datetime.now(timezone.utc).strftime('%y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
-    inc = Incident(
-        code=code,
-        alert_id=alert.id,
-        camera_id=alert.camera_id,
-        zone_id=alert.zone_id,
-        title=f"{alert.alert_type.replace('_', ' ').title()} alert",
-        incident_type=alert.alert_type,
-        severity=alert.severity,
-        status="created",
-        summary=alert.explanation,
-    )
-    db.add(inc)
-    db.flush()
-    db.add(
-        IncidentEvent(
-            incident_id=inc.id,
-            event_type="created",
-            actor_label=admin.username,
-            note=f"Converted from alert {alert.id}",
-            attachment_key=alert.snapshot_key,
-        )
+    inc, _created = create_or_correlate_incident_from_alert(
+        db,
+        alert,
+        actor=admin.username,
+        contributing_factors=[f"converted_alert:{alert.id}", f"alert_type:{alert.alert_type}"],
+        signal_freshness="live",
     )
     alert.status = "acknowledged"
     if not alert.acknowledged_at:
