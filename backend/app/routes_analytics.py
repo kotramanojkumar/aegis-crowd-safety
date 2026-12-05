@@ -179,3 +179,38 @@ def export_report(
             headers={"Content-Disposition": 'attachment; filename="crowdsafety-export.pdf"'},
         )
     raise HTTPException(status_code=400, detail="Unsupported export format. Use csv or pdf.")
+
+
+@router.get("/analytics/flow")
+def analytics_flow(
+    window_hours: int = Query(default=6, ge=1, le=168),
+    admin: AdminAccount = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return live per-zone crowd flow intelligence and historical movement snapshots."""
+    live = get_live_telemetry(db)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=window_hours)
+    snaps = (
+        db.query(OccupancySnapshot)
+        .filter(OccupancySnapshot.captured_at >= cutoff)
+        .order_by(OccupancySnapshot.captured_at.asc())
+        .limit(300)
+        .all()
+    )
+    history = [
+        {
+            "timestamp": s.captured_at.isoformat() if s.captured_at else "",
+            "camera_id": s.camera_id,
+            "zone_id": s.zone_id,
+            "occupancy": s.occupancy,
+            "avg_speed": s.avg_speed,
+            "entries": s.entries_count,
+            "exits": s.exits_count,
+        }
+        for s in snaps
+    ]
+    return {
+        "window_hours": window_hours,
+        "zones": live.get("zones", []),
+        "history": history,
+    }

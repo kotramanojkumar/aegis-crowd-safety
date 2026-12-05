@@ -30,6 +30,7 @@ logger = logging.getLogger("crowdsafety.vision.pipeline")
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MODEL_PATH = os.getenv("CS_MODEL_PATH", str(ROOT / "models" / "person-detector.pt"))
+SUPPORTED_INFERENCE_BACKENDS = ("pytorch", "onnx", "openvino")
 
 
 @dataclass
@@ -54,28 +55,70 @@ class CameraMetrics:
 
 
 class PersonTracker:
-    """Thread-local YOLO + ByteTrack wrapper (class 0 = person)."""
+    """Thread-local YOLO + ByteTrack wrapper (class 0 = person) with configurable backend & PyTorch fallback."""
 
-    def __init__(self, model_path: str = DEFAULT_MODEL_PATH) -> None:
+    def __init__(self, model_path: str = DEFAULT_MODEL_PATH, backend: str | None = None) -> None:
         self.model_path = model_path
+        req = (backend if backend is not None else os.getenv("CS_INFERENCE_BACKEND", "pytorch")).strip().lower()
+        self.requested_backend = req if req in SUPPORTED_INFERENCE_BACKENDS else "pytorch"
+        self.active_backend = "none"
+        self.last_error = ""
         self._model = None
         self._load_attempted = False
+
+    @staticmethod
+    def resolve_backend_path(pt_path: Path, backend: str) -> Path:
+        if backend == "onnx":
+            return pt_path.with_suffix(".onnx")
+        if backend == "openvino":
+            return pt_path.parent / f"{pt_path.stem}_openvino_model"
+        return pt_path
+
+    def _load_backend(self, pt_path: Path, backend: str) -> bool:
+        target = self.resolve_backend_path(pt_path, backend)
+        if not target.exists():
+            self.last_error = f"Artifact for backend '{backend}' not found at {target}"
+            return False
+        if backend == "onnx":
+            import onnxruntime  # noqa: F401
+        elif backend == "openvino":
+            import openvino  # noqa: F401
+
+        from ultralytics import YOLO
+
+        self._model = YOLO(str(target), task="detect") if backend != "pytorch" else YOLO(str(target))
+        self.active_backend = backend
+        self.last_error = ""
+        logger.info("Loaded YOLO model (%s) from %s", backend, target)
+        return True
 
     def _ensure_model(self) -> None:
         if self._load_attempted:
             return
         self._load_attempted = True
-        if not Path(self.model_path).exists():
-            logger.warning("Model weights not found at %s; running passthrough mode", self.model_path)
+        pt_path = Path(self.model_path)
+
+        if self.requested_backend != "pytorch":
+            try:
+                if self._load_backend(pt_path, self.requested_backend):
+                    return
+                logger.warning("Requested backend '%s' unavailable (%s); falling back to pytorch", self.requested_backend, self.last_error)
+            except Exception as exc:
+                self.last_error = str(exc)
+                logger.warning("Requested backend '%s' failed (%s); falling back to pytorch", self.requested_backend, exc)
+
+        if not pt_path.exists():
+            self.active_backend = "passthrough"
+            self.last_error = f"Model weights not found at {pt_path}"
+            logger.warning("Model weights not found at %s; running passthrough mode", pt_path)
             return
         try:
-            from ultralytics import YOLO
-
-            self._model = YOLO(self.model_path)
-            logger.info("Loaded YOLO model from %s", self.model_path)
+            self._load_backend(pt_path, "pytorch")
         except Exception as exc:
-            logger.exception("Failed to load YOLO model: %s", exc)
+            logger.exception("Failed to load PyTorch YOLO model: %s", exc)
             self._model = None
+            self.active_backend = "passthrough"
+            self.last_error = str(exc)
 
     def detect_and_track(self, frame: np.ndarray) -> list[TrackedPerson]:
         self._ensure_model()

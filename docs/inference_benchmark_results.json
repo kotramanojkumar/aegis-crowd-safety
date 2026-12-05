@@ -1,0 +1,80 @@
+{
+  "hardware": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cpu_cores_logical": 16,
+    "cpu_cores_physical": 12,
+    "ram_total_gb": 15.65,
+    "openvino_devices": []
+  },
+  "test_input": {
+    "video": "C:\\Users\\manoj\\Desktop\\HACKATHON\\samples\\demo_crowd.mp4",
+    "frames": 45,
+    "resolution": "640x360",
+    "imgsz": 640,
+    "classes": [
+      0
+    ],
+    "tracker": "bytetrack.yaml"
+  },
+  "exports": {
+    "pytorch": {
+      "path": "C:\\Users\\manoj\\Desktop\\HACKATHON\\models\\person-detector.pt",
+      "exists": true
+    },
+    "onnx": {
+      "path": "C:\\Users\\manoj\\Desktop\\HACKATHON\\models\\person-detector.onnx",
+      "exists": true
+    },
+    "openvino": {
+      "path": "C:\\Users\\manoj\\Desktop\\HACKATHON\\models\\person-detector_openvino_model",
+      "exists": false,
+      "error": "OpenVINO runtime not installed (No module named 'openvino')"
+    }
+  },
+  "results": {
+    "pytorch": {
+      "backend": "pytorch",
+      "available": true,
+      "active_backend": "pytorch",
+      "frames_evaluated": 45,
+      "load_time_ms": 25.45,
+      "warmup_time_ms": 8490.29,
+      "fps": 20.61,
+      "mean_latency_ms": 48.03,
+      "p95_latency_ms": 57.54,
+      "cpu_percent_mean": 57.4,
+      "rss_mb_before": 275.9,
+      "rss_mb_peak": 433.3,
+      "rss_mb_delta": 157.4
+    },
+    "onnx": {
+      "backend": "onnx",
+      "available": true,
+      "active_backend": "onnx",
+      "frames_evaluated": 45,
+      "load_time_ms": 107.38,
+      "warmup_time_ms": 1084.23,
+      "fps": 5.33,
+      "mean_latency_ms": 166.58,
+      "p95_latency_ms": 187.1,
+      "cpu_percent_mean": 57.0,
+      "rss_mb_before": 417.4,
+      "rss_mb_peak": 528.2,
+      "rss_mb_delta": 110.9,
+      "equivalence_vs_pytorch": {
+        "precision": 0.9139,
+        "recall": 1.0,
+        "mean_iou": 0.9863,
+        "mean_abs_conf_diff": 0.0096,
+        "count_mae": 0.289
+      }
+    },
+    "openvino": {
+      "backend": "openvino",
+      "available": false,
+      "active_backend": "pytorch",
+      "error": ""
+    }
+  }
+}

@@ -30,6 +30,17 @@ class TripwireConfig:
 
 
 @dataclass
+class FlowConfig:
+    """Configurable thresholds and persistence for per-zone crowd flow intelligence."""
+    ema_alpha: float = 0.35
+    persistence_frames: int = 3
+    congestion_occ_ratio: float = 0.75
+    stagnation_speed_thresh: float = 0.03
+    counterflow_threshold: float = 0.30
+    min_stationary_count: int = 3
+
+
+@dataclass
 class ZoneMetrics:
     zone_id: str
     name: str
@@ -42,6 +53,17 @@ class ZoneMetrics:
     risk_level: str  # normal | warning | critical
     motion_magnitude: float = 0.0
     flow_inconsistency: float = 0.0
+    dominant_flow_deg: float = 0.0
+    flow_coherence: float = 1.0
+    counterflow_ratio: float = 0.0
+    counterflow_detected: bool = False
+    zone_entries: int = 0
+    zone_exits: int = 0
+    net_flow: int = 0
+    persistent_congestion: bool = False
+    bottleneck_detected: bool = False
+    stationary_accumulation: bool = False
+    flow_confidence: float = 1.0
     atzri_score: float = 0.0
     atzri_level: str = "LOW"
     atzri_trend: str = "stable"
@@ -112,11 +134,17 @@ def segments_intersect(
 
 
 class CrowdAnalyticsEngine:
-    """Computes per-zone occupancy/density/dwell/speed and per-tripwire in/out counts."""
+    """Computes per-zone occupancy/density/dwell/speed/flow and per-tripwire in/out counts."""
 
-    def __init__(self) -> None:
+    def __init__(self, flow_config: FlowConfig | None = None) -> None:
+        self.flow_config = flow_config or FlowConfig()
         self._prev_pos: dict[int, tuple[float, float, float]] = {}  # track_id -> (x, y, ts)
         self._zone_enter_ts: dict[tuple[str, int], float] = {}  # (zone_id, track_id) -> enter_ts
+        self._zone_prev_members: dict[str, set[int]] = {}
+        self._zone_inout_counts: dict[str, list[int]] = {}  # zone_id -> [entries, exits]
+        self._zone_ema_speed: dict[str, float] = {}
+        self._zone_ema_counterflow: dict[str, float] = {}
+        self._zone_persist: dict[str, dict[str, int]] = {}  # zone_id -> {congestion, bottleneck, stationary, counterflow}
         self._tripwire_counts: dict[str, list[int]] = {}  # tripwire_id -> [entries, exits]
         self._crossed_cooldown: dict[tuple[str, int], float] = {}
         self._rule_last_fired: dict[str, float] = {}
@@ -127,17 +155,21 @@ class CrowdAnalyticsEngine:
         zones: list[ZoneConfig],
         tripwires: list[TripwireConfig],
         now: float | None = None,
+        reliability: float = 1.0,
     ) -> tuple[list[ZoneMetrics], list[TripwireMetrics]]:
         ts = now if now is not None else time.monotonic()
         speeds: dict[int, float] = {}
+        velocities: dict[int, tuple[float, float]] = {}
 
-        # Compute instantaneous speed & tripwire crossings
+        # Compute instantaneous velocity/speed & tripwire crossings
         for tid, x, y in tracks_norm:
             prev = self._prev_pos.get(tid)
             if prev is not None:
                 px, py, pts = prev
                 dt = max(ts - pts, 1e-3)
-                speeds[tid] = math.hypot(x - px, y - py) / dt
+                vx, vy = (x - px) / dt, (y - py) / dt
+                velocities[tid] = (vx, vy)
+                speeds[tid] = math.hypot(vx, vy)
                 for tw in tripwires:
                     if not tw.active or len(tw.line_norm) != 2:
                         continue
@@ -148,15 +180,16 @@ class CrowdAnalyticsEngine:
                     q1 = (tw.line_norm[0][0], tw.line_norm[0][1])
                     q2 = (tw.line_norm[1][0], tw.line_norm[1][1])
                     if segments_intersect((px, py), (x, y), q1, q2):
-                        vx, vy = x - px, y - py
+                        mvx, mvy = x - px, y - py
                         dx, dy = tw.direction_vec[0], tw.direction_vec[1]
-                        dot = vx * dx + vy * dy
+                        dot = mvx * dx + mvy * dy
                         if dot >= 0:
                             counts[0] += 1  # entry
                         else:
                             counts[1] += 1  # exit
                         self._crossed_cooldown[(tw.id, tid)] = ts
             else:
+                velocities[tid] = (0.0, 0.0)
                 speeds[tid] = 0.0
             self._prev_pos[tid] = (x, y, ts)
 
@@ -165,16 +198,78 @@ class CrowdAnalyticsEngine:
         for tid in stale_tids:
             self._prev_pos.pop(tid, None)
 
-        # Evaluate zones
+        # Evaluate zones independently
+        cfg = self.flow_config
         zone_results: list[ZoneMetrics] = []
         active_zone_tracks: set[tuple[str, int]] = set()
         for z in zones:
             if not z.active:
                 continue
             inside_tids = [tid for tid, x, y in tracks_norm if point_in_polygon(x, y, z.polygon_norm)]
+            inside_set = set(inside_tids)
+            prev_set = self._zone_prev_members.get(z.id, set())
+            entered = len(inside_set - prev_set)
+            exited = len(prev_set - inside_set)
+            self._zone_prev_members[z.id] = inside_set
+            zio = self._zone_inout_counts.setdefault(z.id, [0, 0])
+            zio[0] += entered
+            zio[1] += exited
+
             occ = len(inside_tids)
             density = round(occ / z.area_sqm, 3) if (z.is_calibrated and z.area_sqm > 0) else None
-            avg_spd = round(sum(speeds.get(t, 0.0) for t in inside_tids) / occ, 3) if occ > 0 else 0.0
+            raw_avg_spd = sum(speeds.get(t, 0.0) for t in inside_tids) / occ if occ > 0 else 0.0
+
+            # EMA-smoothed speed per zone
+            prev_ema_spd = self._zone_ema_speed.get(z.id, raw_avg_spd)
+            ema_spd = (1.0 - cfg.ema_alpha) * prev_ema_spd + cfg.ema_alpha * raw_avg_spd
+            self._zone_ema_speed[z.id] = ema_spd
+            avg_spd = round(ema_spd, 4)
+
+            # Directional flow & counterflow computed strictly from tracks inside this zone
+            moving_vecs = [velocities[t] for t in inside_tids if speeds.get(t, 0.0) > 0.005]
+            if moving_vecs:
+                sum_ux = sum(vx / math.hypot(vx, vy) for vx, vy in moving_vecs)
+                sum_uy = sum(vy / math.hypot(vx, vy) for vx, vy in moving_vecs)
+                n_mov = len(moving_vecs)
+                mean_ux, mean_uy = sum_ux / n_mov, sum_uy / n_mov
+                coherence = min(1.0, math.hypot(mean_ux, mean_uy))
+                dom_deg = round(math.degrees(math.atan2(mean_uy, mean_ux)), 1)
+                if coherence > 1e-3:
+                    dom_nx, dom_ny = mean_ux / coherence, mean_uy / coherence
+                    opposing = sum(
+                        1
+                        for vx, vy in moving_vecs
+                        if ((vx / math.hypot(vx, vy)) * dom_nx + (vy / math.hypot(vx, vy)) * dom_ny) < -0.25
+                    )
+                    raw_cf = opposing / n_mov
+                else:
+                    raw_cf = 0.5
+            else:
+                coherence = 1.0
+                dom_deg = 0.0
+                raw_cf = 0.0
+
+            prev_cf = self._zone_ema_counterflow.get(z.id, raw_cf)
+            ema_cf = (1.0 - cfg.ema_alpha) * prev_cf + cfg.ema_alpha * raw_cf
+            self._zone_ema_counterflow[z.id] = ema_cf
+
+            # Persistence counters (prevent single-frame noise alerts)
+            p_state = self._zone_persist.setdefault(
+                z.id, {"congestion": 0, "bottleneck": 0, "stationary": 0, "counterflow": 0}
+            )
+            occ_ratio = occ / max(1, z.max_occupancy)
+            is_high_occ = occ_ratio >= cfg.congestion_occ_ratio
+            is_slow = ema_spd <= cfg.stagnation_speed_thresh
+            p_state["congestion"] = (p_state["congestion"] + 1) if (is_high_occ and is_slow) else 0
+            p_state["bottleneck"] = (p_state["bottleneck"] + 1) if (occ_ratio >= 0.70 and is_slow and zio[0] > zio[1]) else 0
+            p_state["stationary"] = (p_state["stationary"] + 1) if (occ >= cfg.min_stationary_count and is_slow) else 0
+            p_state["counterflow"] = (p_state["counterflow"] + 1) if (ema_cf >= cfg.counterflow_threshold and len(moving_vecs) >= 2) else 0
+
+            # Flow measurement confidence accounts for calibration, sample size, and stream reliability
+            sample_factor = min(1.0, occ / 3.0) if occ > 0 else 0.4
+            calib_factor = 1.0 if z.is_calibrated else 0.75
+            flow_conf = round(max(0.0, min(1.0, reliability * sample_factor * calib_factor)), 2)
+
             max_dwell = 0.0
             for tid in inside_tids:
                 key = (z.id, tid)
@@ -202,6 +297,17 @@ class CrowdAnalyticsEngine:
                     max_dwell_sec=round(max_dwell, 1),
                     is_calibrated=z.is_calibrated,
                     risk_level=risk,
+                    dominant_flow_deg=dom_deg,
+                    flow_coherence=round(coherence, 3),
+                    counterflow_ratio=round(ema_cf, 3),
+                    counterflow_detected=p_state["counterflow"] >= cfg.persistence_frames,
+                    zone_entries=zio[0],
+                    zone_exits=zio[1],
+                    net_flow=zio[0] - zio[1],
+                    persistent_congestion=p_state["congestion"] >= cfg.persistence_frames,
+                    bottleneck_detected=p_state["bottleneck"] >= cfg.persistence_frames,
+                    stationary_accumulation=p_state["stationary"] >= cfg.persistence_frames,
+                    flow_confidence=flow_conf,
                 )
             )
 

@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     login_rate_limit_window_sec: int = 60
     cookie_secure: bool = False
     auto_start_demo: bool = False
+    inference_backend: str = "pytorch"
     demo_video_path: str = str((Path(__file__).resolve().parents[2] / "samples" / "demo.mp4").as_posix())
     public_base_url: str = ""
 

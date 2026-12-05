@@ -37,6 +37,14 @@ export interface LiveTelemetry {
     avg_speed: number;
     max_dwell_sec: number;
     risk_level: string;
+    dominant_flow_deg?: number;
+    counterflow_detected?: boolean;
+    persistent_congestion?: boolean;
+    bottleneck_detected?: boolean;
+    stationary_accumulation?: boolean;
+    flow_confidence?: number;
+    zone_entries?: number;
+    zone_exits?: number;
   }>;
   tripwires: Array<{
     tripwire_id: string;
@@ -354,16 +362,30 @@ export function ZonesPanel({ token, live }: Props) {
               const occ = zm?.occupancy ?? 0;
               const pct = z.max_occupancy > 0 ? Math.round((occ / z.max_occupancy) * 100) : null;
               return (
-                <div key={z.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs">
-                  <div>
-                    <span className="font-semibold text-white">{z.name}</span>{" "}
-                    <span className="text-slate-400">({z.zone_type}{z.is_calibrated && z.area_sqm > 0 ? `, ${z.area_sqm} m²` : ", uncalibrated"})</span>
+                <div key={z.id} className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-semibold text-white">{z.name}</span>{" "}
+                      <span className="text-slate-400">({z.zone_type}{z.is_calibrated && z.area_sqm > 0 ? `, ${z.area_sqm} m²` : ", uncalibrated"})</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span>Occ: <strong className="text-white">{occ}</strong>/{z.max_occupancy}{pct !== null ? ` (${pct}%)` : ""}</span>
+                      <span>Density: <strong className="text-sky-300">{z.is_calibrated && zm?.density_sqm !== null && zm?.density_sqm !== undefined ? `${zm.density_sqm.toFixed(2)}/m²` : "—"}</strong></span>
+                      <button onClick={() => delZone(z.id)} className="text-rose-400 hover:text-rose-300"><Trash2 className="w-3.5 h-3.5" /></button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span>Occ: <strong className="text-white">{occ}</strong>/{z.max_occupancy}{pct !== null ? ` (${pct}%)` : ""}</span>
-                    <span>Density: <strong className="text-sky-300">{z.is_calibrated && zm?.density_sqm !== null && zm?.density_sqm !== undefined ? `${zm.density_sqm.toFixed(2)}/m²` : "—"}</strong></span>
-                    <button onClick={() => delZone(z.id)} className="text-rose-400 hover:text-rose-300"><Trash2 className="w-3.5 h-3.5" /></button>
-                  </div>
+                  {zm && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                      <span>Flow: {zm.dominant_flow_deg ?? 0}°</span>
+                      <span>· Speed: {(zm.avg_speed ?? 0).toFixed(2)}</span>
+                      <span>· In/Out: {zm.zone_entries ?? 0}/{zm.zone_exits ?? 0}</span>
+                      <span>· Conf: {Math.round((zm.flow_confidence ?? 1) * 100)}%</span>
+                      {zm.counterflow_detected && <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">Counterflow</span>}
+                      {zm.persistent_congestion && <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-semibold">Congestion</span>}
+                      {zm.bottleneck_detected && <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-semibold">Bottleneck</span>}
+                      {zm.stationary_accumulation && <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-semibold">Stationary</span>}
+                    </div>
+                  )}
                 </div>
               );
             })}
