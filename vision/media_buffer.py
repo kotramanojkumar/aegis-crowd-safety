@@ -11,7 +11,7 @@ import numpy as np
 class FrameRingBuffer:
     """Bounded in-memory circular buffer for recent camera frames (no disk persistence)."""
 
-    def __init__(self, maxlen: int = 90) -> None:
+    def __init__(self, maxlen: int = 4) -> None:
         self._buf: deque[np.ndarray] = deque(maxlen=maxlen)
         self._lock = threading.Lock()
 

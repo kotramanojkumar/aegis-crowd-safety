@@ -237,7 +237,12 @@ class PersonTracker:
         if backend == "onnx":
             import onnxruntime as ort
 
-            self._onnx_session = ort.InferenceSession(str(target), providers=["CPUExecutionProvider"])
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = 1
+            opts.inter_op_num_threads = 1
+            opts.enable_mem_pattern = False
+            opts.enable_cpu_mem_arena = False
+            self._onnx_session = ort.InferenceSession(str(target), sess_options=opts, providers=["CPUExecutionProvider"])
             self._onnx_input_name = self._onnx_session.get_inputs()[0].name
             self.active_backend = "onnx"
             self.last_error = ""
@@ -621,7 +626,7 @@ class CameraStreamWorker:
         self.analytics = CrowdAnalyticsEngine()
         self.motion_analyzer = PerZoneMotionAnalyzer()
         self.atzri = ATZRIEngine()
-        self.ring = FrameRingBuffer(maxlen=90)
+        self.ring = FrameRingBuffer(maxlen=4)
         self.metrics = CameraMetrics(status="connecting")
         self._lock = threading.Lock()
         self._infer_lock = threading.Lock()
@@ -898,7 +903,7 @@ class MobileCameraWorker:
         self.analytics = CrowdAnalyticsEngine()
         self.motion_analyzer = PerZoneMotionAnalyzer()
         self.atzri = ATZRIEngine()
-        self.ring = FrameRingBuffer(maxlen=60)
+        self.ring = FrameRingBuffer(maxlen=4)
         self.metrics = CameraMetrics(status="online")
         self._lock = threading.Lock()
         self._infer_lock = threading.Lock()

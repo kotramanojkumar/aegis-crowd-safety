@@ -68,12 +68,17 @@ def _check_gpu_available() -> bool:
     global _gpu_probe_cache
     if _gpu_probe_cache is not None:
         return _gpu_probe_cache
-    try:
-        import torch
+    import shutil
+    import sys
 
-        _gpu_probe_cache = bool(torch.cuda.is_available())
-    except Exception:
-        _gpu_probe_cache = False
+    torch_mod = sys.modules.get("torch")
+    if torch_mod is not None:
+        try:
+            _gpu_probe_cache = bool(torch_mod.cuda.is_available())
+        except Exception:
+            _gpu_probe_cache = False
+        return _gpu_probe_cache
+    _gpu_probe_cache = os.path.exists("/dev/nvidia0") or shutil.which("nvidia-smi") is not None
     return _gpu_probe_cache
 
 
