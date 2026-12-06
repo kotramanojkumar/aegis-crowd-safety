@@ -1,0 +1,163 @@
+{
+  "atzri_human_labelled_videos": [
+    {
+      "video": "samples/demo_crowd.mp4",
+      "human_label": "normal_corridor_movement_low_density",
+      "frames": 60,
+      "baseline": "A_Occupancy_Only",
+      "mean_score": 15.31,
+      "max_score": 18.6,
+      "final_level": "LOW",
+      "false_high_or_crit_frames": 0
+    },
+    {
+      "video": "samples/demo_crowd.mp4",
+      "human_label": "normal_corridor_movement_low_density",
+      "frames": 60,
+      "baseline": "B_Occ_Plus_Density",
+      "mean_score": 9.72,
+      "max_score": 11.8,
+      "final_level": "LOW",
+      "false_high_or_crit_frames": 0
+    },
+    {
+      "video": "samples/demo_crowd.mp4",
+      "human_label": "normal_corridor_movement_low_density",
+      "frames": 60,
+      "baseline": "C_Occ_Plus_Motion_Flow",
+      "mean_score": 8.87,
+      "max_score": 10.2,
+      "final_level": "LOW",
+      "false_high_or_crit_frames": 0
+    },
+    {
+      "video": "samples/demo_crowd.mp4",
+      "human_label": "normal_corridor_movement_low_density",
+      "frames": 60,
+      "baseline": "D_Vision_Only_ATZRI",
+      "mean_score": 4.8,
+      "max_score": 5.6,
+      "final_level": "LOW",
+      "false_high_or_crit_frames": 0
+    },
+    {
+      "video": "samples/demo_crowd.mp4",
+      "human_label": "normal_corridor_movement_low_density",
+      "frames": 60,
+      "baseline": "E_Complete_ATZRI_NominalEnv",
+      "mean_score": 4.8,
+      "max_score": 5.6,
+      "final_level": "LOW",
+      "false_high_or_crit_frames": 0
+    },
+    {
+      "video": "samples/crossing_test.mp4",
+      "human_label": "opposing_crossing_low_density_not_emergency",
+      "frames": 80,
+      "baseline": "A_Occupancy_Only",
+      "mean_score": 9.68,
+      "max_score": 9.9,
+      "final_level": "LOW",
+      "false_high_or_crit_frames": 0
+    },
+    {
+      "video": "samples/crossing_test.mp4",
+      "human_label": "opposing_crossing_low_density_not_emergency",
+      "frames": 80,
+      "baseline": "B_Occ_Plus_Density",
+      "mean_score": 6.08,
+      "max_score": 6.2,
+      "final_level": "LOW",
+      "false_high_or_crit_frames": 0
+    },
+    {
+      "video": "samples/crossing_test.mp4",
+      "human_label": "opposing_crossing_low_density_not_emergency",
+      "frames": 80,
+      "baseline": "C_Occ_Plus_Motion_Flow",
+      "mean_score": 5.51,
+      "max_score": 5.7,
+      "final_level": "LOW",
+      "false_high_or_crit_frames": 0
+    },
+    {
+      "video": "samples/crossing_test.mp4",
+      "human_label": "opposing_crossing_low_density_not_emergency",
+      "frames": 80,
+      "baseline": "D_Vision_Only_ATZRI",
+      "mean_score": 3.02,
+      "max_score": 3.1,
+      "final_level": "LOW",
+      "false_high_or_crit_frames": 0
+    },
+    {
+      "video": "samples/crossing_test.mp4",
+      "human_label": "opposing_crossing_low_density_not_emergency",
+      "frames": 80,
+      "baseline": "E_Complete_ATZRI_NominalEnv",
+      "mean_score": 3.02,
+      "max_score": 3.1,
+      "final_level": "LOW",
+      "false_high_or_crit_frames": 0
+    }
+  ],
+  "predictive_untouched_test_112_steps": {
+    "1": {
+      "pred": {
+        "mae": 2.295,
+        "rmse": 2.92
+      },
+      "pers": {
+        "mae": 2.071,
+        "rmse": 2.656
+      },
+      "ma5": {
+        "mae": 3.055,
+        "rmse": 3.573
+      },
+      "lin10": {
+        "mae": 1.966,
+        "rmse": 2.491
+      },
+      "pred_empirical_coverage": 0.946
+    },
+    "3": {
+      "pred": {
+        "mae": 4.982,
+        "rmse": 5.788
+      },
+      "pers": {
+        "mae": 3.83,
+        "rmse": 4.475
+      },
+      "ma5": {
+        "mae": 5.054,
+        "rmse": 5.664
+      },
+      "lin10": {
+        "mae": 3.14,
+        "rmse": 4.071
+      },
+      "pred_empirical_coverage": 0.777
+    },
+    "5": {
+      "pred": {
+        "mae": 8.062,
+        "rmse": 9.165
+      },
+      "pers": {
+        "mae": 5.723,
+        "rmse": 6.492
+      },
+      "ma5": {
+        "mae": 6.818,
+        "rmse": 7.657
+      },
+      "lin10": {
+        "mae": 5.214,
+        "rmse": 6.407
+      },
+      "pred_empirical_coverage": 0.491
+    }
+  }
+}

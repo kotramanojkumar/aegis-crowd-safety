@@ -1,0 +1,24 @@
+{
+  "sc1_live_ws": {
+    "live_status": 200,
+    "ws_type": "telemetry.update",
+    "ws_first_frame_ms": 0.23
+  },
+  "sc2_sc5_dispatch_resolve": {
+    "dispatch_keys": [
+      "incident_id",
+      "dispatches"
+    ],
+    "token_len": 0,
+    "respond_get_status": 404,
+    "respond_post_status": 405,
+    "resolve_status": 200,
+    "resolved_state": "resolved"
+  },
+  "sc3_worker_restart": {
+    "restart_status": 200
+  },
+  "sc4_venue_isolation": {
+    "v1_access_v2_cam_status": 404
+  }
+}

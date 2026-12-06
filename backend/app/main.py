@@ -1,4 +1,4 @@
-"""CrowdSafety FastAPI application entrypoint."""
+"""AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System — FastAPI entrypoint."""
 from __future__ import annotations
 
 import logging
@@ -31,7 +31,7 @@ from .routes_system import protected_router as system_router
 from .routes_system import public_router
 from .routes_ws import router as ws_router
 from .routes_zones import router as zones_router
-from .vision_bridge import ensure_demo_camera_running, stop_all_workers
+from .vision_bridge import ensure_demo_camera_running, start_snapshot_collector, stop_all_workers
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [backend] %(message)s")
 
@@ -39,8 +39,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [backe
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Ensure tables exist in local dev/test mode when Alembic hasn't been invoked separately.
-    db_mod.Base.metadata.create_all(bind=db_mod.engine)
-    db_mod.ensure_sqlite_columns(db_mod.engine)
+    if not os.getenv("CS_SKIP_CREATE_ALL"):
+        db_mod.Base.metadata.create_all(bind=db_mod.engine)
+        db_mod.ensure_sqlite_columns(db_mod.engine)
     from .playbook_templates import ensure_default_playbooks
     from .rbac import ensure_default_rbac
 
@@ -53,6 +54,7 @@ async def lifespan(app: FastAPI):
             ensure_demo_camera_running(db)
         finally:
             db.close()
+        start_snapshot_collector(interval_sec=30.0)
     yield
     stop_all_workers()
 
@@ -60,7 +62,8 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
-        title="CrowdSafety API",
+        title="AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System",
+        description="AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System",
         version="1.0.0",
         docs_url="/docs",
         openapi_url="/openapi.json",
@@ -109,7 +112,7 @@ def create_app() -> FastAPI:
             return FileResponse(candidate)
         if index_file.is_file():
             return FileResponse(index_file)
-        return {"service": "CrowdSafety API", "docs": "/docs"}
+        return {"service": "AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System API", "docs": "/docs"}
 
     return app
 

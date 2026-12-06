@@ -1,0 +1,142 @@
+[
+  {
+    "path": "research/paperorchestra_input\\experimental_log.md",
+    "bytes": 12773,
+    "sha256": "5167ec36547804c955913b880265894cb02c6fcd7f5a28437611440f87c95fa7"
+  },
+  {
+    "path": "research/paperorchestra_input\\idea_sparse.md",
+    "bytes": 11957,
+    "sha256": "fb3d54d6cc76f840bfc29f629020f9747eb4333af546b2b3ed8a31808c91f33d"
+  },
+  {
+    "path": "research/paperorchestra_input\\evidence\\stage11_0_config.json",
+    "bytes": 1540,
+    "sha256": "4a22c9bb813866051a4fe3328930517c70ad15dff26d6438ada3f8368c29ff2a"
+  },
+  {
+    "path": "research/paperorchestra_input\\evidence\\stage11_2_atzri_ablation.json",
+    "bytes": 20694,
+    "sha256": "24c2194ebd45a31f7f95910ba62445613ee0a73d59c6884ee0c0ecb6f595d328"
+  },
+  {
+    "path": "research/paperorchestra_input\\evidence\\stage11_3_video_eval.json",
+    "bytes": 4220,
+    "sha256": "1799ff89052505ad87cdf020dfbefea7e5bf1baa716090da8a0a42de499d2eb8"
+  },
+  {
+    "path": "research/paperorchestra_input\\evidence\\stage11_4_cpu_benchmarks.json",
+    "bytes": 21289,
+    "sha256": "97e9d6f8f1e45b0ce608a208b524a7f55102b3df3e8e4fe256aa23308b2e8577"
+  },
+  {
+    "path": "research/paperorchestra_input\\evidence\\stage11_4_cpu_benchmarks_summary.csv",
+    "bytes": 756,
+    "sha256": "8b06628f428e128b4bf4b4d411cbd12c169ceb6543ec98e6e3813e6c81cd3006"
+  },
+  {
+    "path": "research/paperorchestra_input\\evidence\\stage12_5_ema_simulation.json",
+    "bytes": 2162,
+    "sha256": "670f3d19b0f089f71060c89dc6fc6f0c2e36a6e641324bea347b4c91a22e702a"
+  },
+  {
+    "path": "research/paperorchestra_input\\evidence\\stage8_2_4_8_coco128_results.json",
+    "bytes": 3103,
+    "sha256": "294df33656ad923f0e46b65bb9c1a5f3f6168afb74bf78a4815c18e3015a0f6d"
+  },
+  {
+    "path": "research/paperorchestra_input\\evidence\\stage9_1_coco126_audit.json",
+    "bytes": 354,
+    "sha256": "804f7193661027fb21aba3ef0dd5437b5ba7ad9f80b3c8758a70f4a4f24b5f42"
+  },
+  {
+    "path": "research/paperorchestra_input\\figures\\fig1_cpu_throughput_scaling.png",
+    "bytes": 91512,
+    "sha256": "2e84bb871f6699288dc52b295b8a0c9ef771b28d8f8529bf00e5011756ebe28c"
+  },
+  {
+    "path": "research/paperorchestra_input\\figures\\fig2_cpu_latency_percentiles.png",
+    "bytes": 91330,
+    "sha256": "c554523b530d878bf487d71472a591f517b5c484fcf9dbae4a24852c273e9e6a"
+  },
+  {
+    "path": "research/paperorchestra_input\\figures\\fig3_atzri_ablation_mechanistic.png",
+    "bytes": 95287,
+    "sha256": "96a7331aec24585e16858cd3a2fe52b650c71f240585b5c76f4ccbc549af1040"
+  },
+  {
+    "path": "research/paperorchestra_input\\figures\\fig4_ema_stability_responsiveness.png",
+    "bytes": 180481,
+    "sha256": "399bb1e60c16e83ad6e2f67612a1d663d09531b6e723fffce8068ef5594a59db"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\PAPERORCHESTRA_INSTRUCTIONS.md",
+    "bytes": 2257,
+    "sha256": "7a89de3484645140108d64086f64cb26c783b264b7ba4656e3ecab6a82352cdc"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\README.md",
+    "bytes": 1754,
+    "sha256": "d2627928baf38048dc7e60019cf45ab2e5963a8d8cd371850bc779fcaf3808f4"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\abstract_outline.md",
+    "bytes": 1694,
+    "sha256": "b665cf51dee08c62f06eb1a35a69f47e3c100ad70dbdbd8e2fbc16a116d2ec1f"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\atzri_formulation.md",
+    "bytes": 4318,
+    "sha256": "6caef04efa7218256100cccc68cc5a3b9120ac6c2b6cb8398d75e68ea774cc44"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\claim_evidence_matrix.md",
+    "bytes": 380,
+    "sha256": "22c2c3e41c5a0136c46588916f38a27a11726700c2cf061fdff63daef678030c"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\experimental_methodology.md",
+    "bytes": 861,
+    "sha256": "6b4b0365ce12c9067fd2fe40ce0697ef42f1feed304ff14941bafb7da38fddbb"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\limitations.md",
+    "bytes": 657,
+    "sha256": "cea9842ec3092fb30648b4ad96b7a13f7467dc093dd7577ed4827b85c66ad7b5"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\problem_statement.md",
+    "bytes": 692,
+    "sha256": "855bb7ed0221d959b30a3cf68989bdf3dded44bd3254ac7873cb925516aad178"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\reproducibility.md",
+    "bytes": 725,
+    "sha256": "a70025460ed59542686509258f9cee51e7f8373f35f11f8f58f96b79bdfe73e4"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\research_questions.md",
+    "bytes": 1256,
+    "sha256": "591f6698424f136a871598cfb2d1d67a851eaef7af60ab65f5c250f7fd9264ef"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\research_title.md",
+    "bytes": 491,
+    "sha256": "7a126e0014f99ed602eb09b2b645057ce94d6d89b00d401e20c046f569aec5db"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\results_tables.md",
+    "bytes": 570,
+    "sha256": "afa828591dcb5ae42d9f6123c3b4ea7a192d4f6544c6ccac5ae1bc34015214d7"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\system_architecture.md",
+    "bytes": 1065,
+    "sha256": "697087e6c2fea904905434b350cbb33141f5ebd83cb926c118a49136b86bd3bd"
+  },
+  {
+    "path": "research/paperorchestra_input\\package\\verified_references.md",
+    "bytes": 2910,
+    "sha256": "79599723c3a1a901991ce75809e70d8b1628890c413ae4bb0e165911a7e5adf4"
+  }
+]

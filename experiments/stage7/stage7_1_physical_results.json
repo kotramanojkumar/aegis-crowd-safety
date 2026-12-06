@@ -1,0 +1,49 @@
+{
+  "single_usb_webcam": {
+    "status": "online",
+    "resolution": "1280x720",
+    "fps": 14.1,
+    "inference_ms": 51.5,
+    "p95_ms": 60.11,
+    "tracks_count": 0,
+    "zones": [
+      {
+        "occ": 0,
+        "atzri": 0.1,
+        "level": "LOW"
+      }
+    ],
+    "alerts_triggered": 0,
+    "jpeg_bytes_with_blur": 49193,
+    "dropped_frames": 0,
+    "adaptive_skipped_frames": 0
+  },
+  "usb_cleanup": {
+    "thread_alive_after_stop": false,
+    "ring_len_after_stop": 0,
+    "tracks_after_stop": 0,
+    "status_after_stop": "offline"
+  },
+  "usb_reconnect_status": "connecting",
+  "dual_stream_phys_plus_sim_plus_bad_rtsp": {
+    "physical_usb_fps": 13.1,
+    "physical_usb_p95_ms": 75.8,
+    "physical_usb_drops": 0,
+    "physical_usb_skips": 0,
+    "simulated_file_fps": 8.1,
+    "simulated_file_p95_ms": 81.5,
+    "simulated_file_drops": 0,
+    "simulated_file_skips": 0,
+    "aggregate_active_fps": 21.2,
+    "unreachable_rtsp_status": "offline",
+    "cpu_mean_pct": 58.5,
+    "rss_start_mb": 497.04,
+    "rss_end_mb": 823.79,
+    "peak_concurrent": 2,
+    "scheduler_timeouts": 0
+  },
+  "privacy_fs_check": {
+    "new_files_in_data": [],
+    "modified_files_in_data": []
+  }
+}

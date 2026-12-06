@@ -103,7 +103,7 @@ function severityBadge(sev: string): string {
   return "bg-sky-500/20 text-sky-300 border-sky-500/40";
 }
 
-export function IncidentsPanel({ token }: { token: string }) {
+export function IncidentsPanel({ token, activeVenueId = "" }: { token: string; activeVenueId?: string }) {
   const [items, setItems] = useState<IncidentItem[]>([]);
   const [stats, setStats] = useState<IncidentStats | null>(null);
   const [venues, setVenues] = useState<VenueOption[]>([]);
@@ -114,7 +114,7 @@ export function IncidentsPanel({ token }: { token: string }) {
   const [statusFilter, setStatusFilter] = useState("");
   const [severityFilter, setSeverityFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [venueFilter, setVenueFilter] = useState("");
+  const [venueFilter, setVenueFilter] = useState(activeVenueId);
   const [zoneFilter, setZoneFilter] = useState("");
   const [view, setView] = useState<"board" | "list">("board");
 
@@ -533,11 +533,17 @@ export function IncidentsPanel({ token }: { token: string }) {
         </div>
       ) : (
         <div className="space-y-2">
+          {items.length === 0 && (
+            <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400">
+              No incidents match the current filters.
+            </div>
+          )}
           {items.map((inc) => (
-            <div
+            <button
+              type="button"
               key={inc.id}
               onClick={() => loadDetail(inc.id)}
-              className="cursor-pointer rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs hover:border-emerald-500/50"
+              className="w-full text-left cursor-pointer rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs hover:border-emerald-500/50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-white">{inc.code}</span>
@@ -552,7 +558,7 @@ export function IncidentsPanel({ token }: { token: string }) {
                 )}
               </div>
               <span className="uppercase text-amber-300 font-medium">{inc.status.replace("_", " ")}</span>
-            </div>
+            </button>
           ))}
         </div>
       )}

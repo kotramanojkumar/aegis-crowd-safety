@@ -1,0 +1,253 @@
+{
+  "predictive": {
+    "series_len": 200,
+    "warmup_steps": 40,
+    "held_out_steps": 152,
+    "horizons": {
+      "1": {
+        "predictive_engine": {
+          "mae": 2.099,
+          "rmse": 2.635,
+          "bias": -0.336,
+          "forecast_stability_mean_abs_step_delta": 1.755,
+          "empirical_coverage": 0.934,
+          "mean_band_width": 10.85
+        },
+        "persistence": {
+          "mae": 1.901,
+          "rmse": 2.443,
+          "bias": -0.27
+        },
+        "moving_avg_5": {
+          "mae": 2.871,
+          "rmse": 3.292,
+          "bias": -0.487
+        },
+        "linear_trend_10": {
+          "mae": 1.724,
+          "rmse": 2.224,
+          "bias": -0.152
+        }
+      },
+      "3": {
+        "predictive_engine": {
+          "mae": 4.454,
+          "rmse": 5.207,
+          "bias": -0.822,
+          "forecast_stability_mean_abs_step_delta": 2.397,
+          "empirical_coverage": 0.73,
+          "mean_band_width": 11.66
+        },
+        "persistence": {
+          "mae": 3.612,
+          "rmse": 4.154,
+          "bias": -0.638
+        },
+        "moving_avg_5": {
+          "mae": 4.674,
+          "rmse": 5.2,
+          "bias": -0.855
+        },
+        "linear_trend_10": {
+          "mae": 2.835,
+          "rmse": 3.508,
+          "bias": -0.285
+        }
+      },
+      "5": {
+        "predictive_engine": {
+          "mae": 6.987,
+          "rmse": 8.059,
+          "bias": -1.053,
+          "forecast_stability_mean_abs_step_delta": 2.762,
+          "empirical_coverage": 0.559,
+          "mean_band_width": 12.15
+        },
+        "persistence": {
+          "mae": 5.329,
+          "rmse": 5.993,
+          "bias": -1.026
+        },
+        "moving_avg_5": {
+          "mae": 6.299,
+          "rmse": 7.057,
+          "bias": -1.243
+        },
+        "linear_trend_10": {
+          "mae": 4.427,
+          "rmse": 5.511,
+          "bias": -0.429
+        }
+      }
+    }
+  },
+  "stat_trials": [
+    {
+      "streams": 1,
+      "trial": 1,
+      "agg_fps": 4.1,
+      "p95_ms": 555.5,
+      "cpu_pct": 63.0,
+      "drops": 0,
+      "skips": 16
+    },
+    {
+      "streams": 1,
+      "trial": 2,
+      "agg_fps": 5.3,
+      "p95_ms": 153.11,
+      "cpu_pct": 58.6,
+      "drops": 0,
+      "skips": 9
+    },
+    {
+      "streams": 1,
+      "trial": 3,
+      "agg_fps": 4.1,
+      "p95_ms": 737.86,
+      "cpu_pct": 59.3,
+      "drops": 0,
+      "skips": 17
+    },
+    {
+      "streams": 1,
+      "trial": 4,
+      "agg_fps": 5.0,
+      "p95_ms": 138.45,
+      "cpu_pct": 58.9,
+      "drops": 0,
+      "skips": 6
+    },
+    {
+      "streams": 1,
+      "trial": 5,
+      "agg_fps": 3.8,
+      "p95_ms": 781.09,
+      "cpu_pct": 59.0,
+      "drops": 0,
+      "skips": 16
+    },
+    {
+      "streams": 2,
+      "trial": 1,
+      "agg_fps": 6.8,
+      "p95_ms": 1286.2,
+      "cpu_pct": 61.9,
+      "drops": 0,
+      "skips": 24
+    },
+    {
+      "streams": 2,
+      "trial": 2,
+      "agg_fps": 6.6,
+      "p95_ms": 1264.0,
+      "cpu_pct": 63.5,
+      "drops": 0,
+      "skips": 24
+    },
+    {
+      "streams": 2,
+      "trial": 3,
+      "agg_fps": 6.8,
+      "p95_ms": 1262.61,
+      "cpu_pct": 63.1,
+      "drops": 0,
+      "skips": 24
+    },
+    {
+      "streams": 2,
+      "trial": 4,
+      "agg_fps": 6.8,
+      "p95_ms": 1240.62,
+      "cpu_pct": 62.4,
+      "drops": 0,
+      "skips": 24
+    },
+    {
+      "streams": 2,
+      "trial": 5,
+      "agg_fps": 6.6,
+      "p95_ms": 1306.44,
+      "cpu_pct": 62.9,
+      "drops": 0,
+      "skips": 26
+    },
+    {
+      "streams": 4,
+      "trial": 1,
+      "agg_fps": 10.6,
+      "p95_ms": 2775.58,
+      "cpu_pct": 62.1,
+      "drops": 0,
+      "skips": 29
+    },
+    {
+      "streams": 4,
+      "trial": 2,
+      "agg_fps": 11.0,
+      "p95_ms": 2734.25,
+      "cpu_pct": 62.1,
+      "drops": 0,
+      "skips": 36
+    },
+    {
+      "streams": 4,
+      "trial": 3,
+      "agg_fps": 11.1,
+      "p95_ms": 2588.8,
+      "cpu_pct": 63.8,
+      "drops": 0,
+      "skips": 30
+    },
+    {
+      "streams": 4,
+      "trial": 4,
+      "agg_fps": 10.2,
+      "p95_ms": 2816.76,
+      "cpu_pct": 65.4,
+      "drops": 0,
+      "skips": 34
+    },
+    {
+      "streams": 4,
+      "trial": 5,
+      "agg_fps": 10.1,
+      "p95_ms": 2763.48,
+      "cpu_pct": 67.0,
+      "drops": 0,
+      "skips": 28
+    }
+  ],
+  "stat_summary": {
+    "N=1": {
+      "n_trials": 5,
+      "agg_fps_mean": 4.46,
+      "agg_fps_std": 0.65,
+      "agg_fps_median": 4.1,
+      "agg_fps_iqr": 0.9,
+      "p95_ms_mean": 473.2,
+      "p95_ms_std": 310.7,
+      "total_drops_all_trials": 0
+    },
+    "N=2": {
+      "n_trials": 5,
+      "agg_fps_mean": 6.72,
+      "agg_fps_std": 0.11,
+      "agg_fps_median": 6.8,
+      "agg_fps_iqr": 0.2,
+      "p95_ms_mean": 1271.97,
+      "p95_ms_std": 25.12,
+      "total_drops_all_trials": 0
+    },
+    "N=4": {
+      "n_trials": 5,
+      "agg_fps_mean": 10.6,
+      "agg_fps_std": 0.45,
+      "agg_fps_median": 10.6,
+      "agg_fps_iqr": 0.8,
+      "p95_ms_mean": 2735.77,
+      "p95_ms_std": 87.34,
+      "total_drops_all_trials": 0
+    }
+  }
+}

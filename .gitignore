@@ -1,14 +1,38 @@
+# Python caches & virtual environments
 __pycache__/
-.venv/
 *.py[cod]
+.pytest_cache/
+.venv/
+**/.venv/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local databases, logs & runtime caches
 data/*.sqlite3
 data/*.sqlite3-shm
 data/*.sqlite3-wal
 data/*.log
 data/ultralytics/
-.env
+data/media/
+
+# Local model weights & certificates
 models/
 certs/
+
+# Frontend dependencies & generated build output
 frontend/node_modules/
+node_modules/
+frontend/dist/
 frontend/tsconfig.tsbuildinfo
-data/media/uploads/
+
+# Local external tooling (isolated nested repo, venv & credentials)
+tools/paper-orchestra/
+
+# IDE & OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

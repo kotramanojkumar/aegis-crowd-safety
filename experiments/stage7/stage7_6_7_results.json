@@ -1,0 +1,338 @@
+{
+  "atzri_ablation": [
+    {
+      "configuration": "A_Occupancy_Only",
+      "scenario": "multi_hazard_restricted",
+      "final_score": 80.0,
+      "level": "CRITICAL",
+      "camera_score": 80.0,
+      "env_contribution": 0.0,
+      "reasons_count": 7
+    },
+    {
+      "configuration": "A_Occupancy_Only",
+      "scenario": "subcap_counterflow",
+      "final_score": 40.0,
+      "level": "MODERATE",
+      "camera_score": 40.0,
+      "env_contribution": 0.0,
+      "reasons_count": 4
+    },
+    {
+      "configuration": "B_Occ_Plus_Density",
+      "scenario": "multi_hazard_restricted",
+      "final_score": 86.7,
+      "level": "CRITICAL",
+      "camera_score": 86.7,
+      "env_contribution": 0.0,
+      "reasons_count": 7
+    },
+    {
+      "configuration": "B_Occ_Plus_Density",
+      "scenario": "subcap_counterflow",
+      "final_score": 40.0,
+      "level": "MODERATE",
+      "camera_score": 40.0,
+      "env_contribution": 0.0,
+      "reasons_count": 4
+    },
+    {
+      "configuration": "C_Occ_Plus_Motion_Flow",
+      "scenario": "multi_hazard_restricted",
+      "final_score": 78.5,
+      "level": "CRITICAL",
+      "camera_score": 78.5,
+      "env_contribution": 0.0,
+      "reasons_count": 7
+    },
+    {
+      "configuration": "C_Occ_Plus_Motion_Flow",
+      "scenario": "subcap_counterflow",
+      "final_score": 67.0,
+      "level": "HIGH",
+      "camera_score": 67.0,
+      "env_contribution": 0.0,
+      "reasons_count": 4
+    },
+    {
+      "configuration": "D_Vision7_No_Env",
+      "scenario": "multi_hazard_restricted",
+      "final_score": 79.2,
+      "level": "CRITICAL",
+      "camera_score": 81.9,
+      "env_contribution": 0.0,
+      "reasons_count": 7
+    },
+    {
+      "configuration": "D_Vision7_No_Env",
+      "scenario": "subcap_counterflow",
+      "final_score": 38.0,
+      "level": "MODERATE",
+      "camera_score": 38.0,
+      "env_contribution": 0.0,
+      "reasons_count": 3
+    },
+    {
+      "configuration": "E_Vision7_Stale_Env",
+      "scenario": "multi_hazard_restricted",
+      "final_score": 86.4,
+      "level": "CRITICAL",
+      "camera_score": 81.9,
+      "env_contribution": 7.2,
+      "reasons_count": 7
+    },
+    {
+      "configuration": "E_Vision7_Stale_Env",
+      "scenario": "subcap_counterflow",
+      "final_score": 52.7,
+      "level": "HIGH",
+      "camera_score": 48.0,
+      "env_contribution": 7.2,
+      "reasons_count": 4
+    },
+    {
+      "configuration": "F_Complete_ATZRI",
+      "scenario": "multi_hazard_restricted",
+      "final_score": 93.6,
+      "level": "CRITICAL",
+      "camera_score": 81.9,
+      "env_contribution": 14.4,
+      "reasons_count": 7
+    },
+    {
+      "configuration": "F_Complete_ATZRI",
+      "scenario": "subcap_counterflow",
+      "final_score": 59.9,
+      "level": "HIGH",
+      "camera_score": 48.0,
+      "env_contribution": 14.4,
+      "reasons_count": 4
+    }
+  ],
+  "atzri_12_scenarios": [
+    {
+      "scenario": "01_normal_pedestrian",
+      "expected": "LOW",
+      "score": 10.5,
+      "level": "LOW",
+      "camera_score": 10.5,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "elapsed_8_steps_ms": 0.263,
+      "reasons": [
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    },
+    {
+      "scenario": "02_high_occupancy",
+      "expected": "MODERATE+",
+      "score": 39.5,
+      "level": "MODERATE",
+      "camera_score": 39.5,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "elapsed_8_steps_ms": 0.326,
+      "reasons": [
+        "Occupancy high (17/20)",
+        "Density elevated (2.60/3.00 p/m\u00b2)",
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    },
+    {
+      "scenario": "03_rapid_accumulation",
+      "expected": "HIGH+",
+      "score": 58.9,
+      "level": "HIGH",
+      "camera_score": 61.4,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "elapsed_8_steps_ms": 1.23,
+      "reasons": [
+        "Occupancy high (19/20)",
+        "Density elevated (2.90/3.00 p/m\u00b2)",
+        "Unusual movement magnitude/acceleration",
+        "Crowd flow becoming inconsistent/opposing",
+        "Risk condition persisting across temporal window",
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    },
+    {
+      "scenario": "04_subcap_counterflow",
+      "expected": "MODERATE+",
+      "score": 38.0,
+      "level": "MODERATE",
+      "camera_score": 38.0,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "elapsed_8_steps_ms": 0.26,
+      "reasons": [
+        "Unusual movement magnitude/acceleration",
+        "Crowd flow becoming inconsistent/opposing",
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    },
+    {
+      "scenario": "05_exit_bottleneck",
+      "expected": "HIGH+",
+      "score": 69.6,
+      "level": "HIGH",
+      "camera_score": 72.1,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "elapsed_8_steps_ms": 0.31,
+      "reasons": [
+        "Occupancy high (18/20)",
+        "Density elevated (2.80/3.00 p/m\u00b2)",
+        "Unusual movement magnitude/acceleration",
+        "Crowd flow becoming inconsistent/opposing",
+        "Risk condition persisting across temporal window",
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    },
+    {
+      "scenario": "06_flow_collapse",
+      "expected": "CRITICAL",
+      "score": 77.2,
+      "level": "CRITICAL",
+      "camera_score": 79.7,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "elapsed_8_steps_ms": 0.281,
+      "reasons": [
+        "Occupancy high (20/20)",
+        "Density elevated (3.20/3.00 p/m\u00b2)",
+        "Unusual movement magnitude/acceleration",
+        "Crowd flow becoming inconsistent/opposing",
+        "Risk condition persisting across temporal window",
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    },
+    {
+      "scenario": "07_stationary_crowd",
+      "expected": "MODERATE+",
+      "score": 51.7,
+      "level": "HIGH",
+      "camera_score": 54.2,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "elapsed_8_steps_ms": 0.26,
+      "reasons": [
+        "Occupancy high (18/20)",
+        "Density elevated (2.90/3.00 p/m\u00b2)",
+        "Crowd flow becoming inconsistent/opposing",
+        "Risk condition persisting across temporal window",
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    },
+    {
+      "scenario": "08_restricted_intrusion",
+      "expected": "MODERATE+",
+      "score": 31.3,
+      "level": "MODERATE",
+      "camera_score": 31.3,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "elapsed_8_steps_ms": 0.279,
+      "reasons": [
+        "Restricted-zone intrusion detected (2 person(s))",
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    },
+    {
+      "scenario": "09_env_heat_aqi_hazard",
+      "expected": "HIGH+",
+      "score": 64.2,
+      "level": "HIGH",
+      "camera_score": 52.3,
+      "env_contribution": 14.4,
+      "env_status": "fresh",
+      "elapsed_8_steps_ms": 0.379,
+      "reasons": [
+        "Occupancy high (15/20)",
+        "Density elevated (2.30/3.00 p/m\u00b2)",
+        "Unusual movement magnitude/acceleration",
+        "Crowd flow becoming inconsistent/opposing",
+        "Risk condition persisting across temporal window",
+        "Elevated environmental stress (+14.4 pts, status: fresh)"
+      ]
+    },
+    {
+      "scenario": "10_low_reliability_cam",
+      "expected": "DAMPED",
+      "score": 44.8,
+      "level": "MODERATE",
+      "camera_score": 52.3,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "elapsed_8_steps_ms": 0.265,
+      "reasons": [
+        "Occupancy high (15/20)",
+        "Density elevated (2.30/3.00 p/m\u00b2)",
+        "Unusual movement magnitude/acceleration",
+        "Crowd flow becoming inconsistent/opposing",
+        "Risk condition persisting across temporal window",
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    },
+    {
+      "scenario": "11_stale_env_hazard",
+      "expected": "ATTENUATED",
+      "score": 57.0,
+      "level": "HIGH",
+      "camera_score": 52.3,
+      "env_contribution": 7.2,
+      "env_status": "stale",
+      "elapsed_8_steps_ms": 0.333,
+      "reasons": [
+        "Occupancy high (15/20)",
+        "Density elevated (2.30/3.00 p/m\u00b2)",
+        "Unusual movement magnitude/acceleration",
+        "Crowd flow becoming inconsistent/opposing",
+        "Risk condition persisting across temporal window",
+        "Elevated environmental stress (+7.2 pts, status: stale)"
+      ]
+    },
+    {
+      "scenario": "12_missing_env_critical",
+      "expected": "CRITICAL",
+      "score": 79.4,
+      "level": "CRITICAL",
+      "camera_score": 81.9,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "elapsed_8_steps_ms": 0.268,
+      "reasons": [
+        "Restricted-zone intrusion detected (16 person(s))",
+        "Occupancy high (16/20)",
+        "Density elevated (2.80/3.00 p/m\u00b2)",
+        "Unusual movement magnitude/acceleration",
+        "Crowd flow becoming inconsistent/opposing",
+        "Risk condition persisting across temporal window",
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    }
+  ],
+  "predictive_eval": {
+    "series_length": 45,
+    "warmup_steps": 15,
+    "held_out_eval_steps": 29,
+    "horizons_default": [
+      1,
+      3,
+      5
+    ],
+    "predictive_engine": {
+      "mae": 2.103,
+      "rmse": 2.748,
+      "heuristic_band_empirical_coverage": 0.828
+    },
+    "persistence_baseline": {
+      "mae": 2.276,
+      "rmse": 2.491
+    },
+    "moving_avg_5_baseline": {
+      "mae": 4.345,
+      "rmse": 4.742
+    }
+  }
+}

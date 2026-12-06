@@ -19,12 +19,14 @@ from .cache import get_cache
 from .config import get_settings
 from .db import get_db
 from .job_queue import get_job_queue
-from .models import AdminAccount, AuditLog, Camera, VenueSettings
+from .models import AdminAccount, AuditLog, Camera, CameraGroup, VenueSettings
 from .observability import get_observability
+from .rbac import assert_camera_access, require_permission, resolve_scoped_camera_ids
 from .routes_auth import get_current_admin
 from .security_hardening import get_security_monitor
 from .vision_bridge import get_live_telemetry, get_pipeline_debug_status, get_worker_health_list, restart_camera_worker
 from vision.ai_orchestrator import get_model_registry
+from vision.scheduler import get_scheduler
 
 START_TIME = time.monotonic()
 public_router = APIRouter(tags=["health"])
@@ -39,16 +41,40 @@ class SettingsUpdate(BaseModel):
     default_density_limit: float | None = Field(default=None, gt=0.1, le=20.0)
 
 
-def _check_redis() -> str:
+_redis_probe_cache: dict[str, object] = {"ts": 0.0, "status": "unavailable"}
+_gpu_probe_cache: bool | None = None
+
+
+def _check_redis(*, ttl_sec: float = 15.0) -> str:
+    now = time.monotonic()
+    cached_ts = float(_redis_probe_cache.get("ts", 0.0) or 0.0)
+    if cached_ts > 0 and (now - cached_ts) < ttl_sec:
+        return str(_redis_probe_cache.get("status", "unavailable"))
     settings = get_settings()
     try:
         import redis
 
-        client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=0.5, socket_timeout=0.5)
+        client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=0.05, socket_timeout=0.05)
         client.ping()
-        return "up"
+        status_val = "up"
     except Exception:
-        return "unavailable"
+        status_val = "unavailable"
+    _redis_probe_cache["ts"] = now
+    _redis_probe_cache["status"] = status_val
+    return status_val
+
+
+def _check_gpu_available() -> bool:
+    global _gpu_probe_cache
+    if _gpu_probe_cache is not None:
+        return _gpu_probe_cache
+    try:
+        import torch
+
+        _gpu_probe_cache = bool(torch.cuda.is_available())
+    except Exception:
+        _gpu_probe_cache = False
+    return _gpu_probe_cache
 
 
 @public_router.get("/healthz")
@@ -68,11 +94,16 @@ def healthz(db: Session = Depends(get_db)) -> dict:
 
 @protected_router.get("/health")
 def system_health(
+    venue_id: str | None = None,
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    cams = db.query(Camera).all()
-    workers = get_worker_health_list()
+    cam_ids = resolve_scoped_camera_ids(db, admin, venue_id)
+    cam_q = db.query(Camera)
+    if cam_ids is not None:
+        cam_q = cam_q.filter(Camera.id.in_(cam_ids)) if cam_ids else cam_q.filter(False)
+    cams = cam_q.all()
+    workers = [w for w in get_worker_health_list() if cam_ids is None or w["camera_id"] in cam_ids]
     worker_by_id = {w["camera_id"]: w for w in workers}
     counts = {"total": len(cams), "online": 0, "degraded": 0, "offline": 0}
     for cam in cams:
@@ -86,7 +117,7 @@ def system_health(
         system_state = "DEGRADED DETECTION"
     else:
         try:
-            live = get_live_telemetry(db)
+            live = get_live_telemetry(db, camera_ids=cam_ids)
             zones = live.get("zones", [])
             if not zones:
                 system_state = "LOW CROWD RISK"
@@ -97,14 +128,21 @@ def system_health(
         except Exception:
             system_state = "RISK ENGINE UNAVAILABLE"
 
+    db_status = "up"
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        db_status = "down"
+
     pipe_diag = get_pipeline_debug_status(db)
+    ws_diag = pipe_diag.get("websocket", {})
     return {
-        "status": "ok",
+        "status": "ok" if db_status == "up" else "degraded",
         "system_state": system_state,
         "uptime_seconds": round(time.monotonic() - START_TIME, 2),
         "cpu_percent": psutil.cpu_percent(interval=None),
         "memory_percent": psutil.virtual_memory().percent,
-        "gpu_available": False,
+        "gpu_available": _check_gpu_available(),
         "cameras": counts,
         "workers": workers,
         "api_metrics": get_observability().summary(),
@@ -112,12 +150,13 @@ def system_health(
         "cache": get_cache().stats(),
         "job_queue": get_job_queue().stats(),
         "ai_models": get_model_registry().summary(),
+        "scheduler": get_scheduler().summary(),
         "websocket": {
-            "active_clients": pipe_diag.get("ws_clients", 0),
-            "last_pushed_at": pipe_diag.get("ws_last_pushed_at", ""),
-            "last_error": pipe_diag.get("ws_last_error", ""),
+            "active_clients": ws_diag.get("active_clients", 0),
+            "last_pushed_at": ws_diag.get("last_pushed_at", ""),
+            "last_error": ws_diag.get("last_error", ""),
         },
-        "db": "up",
+        "db": db_status,
     }
 
 
@@ -128,6 +167,16 @@ def controlled_worker_restart(
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    cam = db.query(Camera).filter(Camera.id == camera_id).first()
+    if not cam:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Camera not found")
+    assert_camera_access(db, admin, camera_id)
+    venue_id = None
+    if cam.group_id:
+        grp = db.query(CameraGroup).filter(CameraGroup.id == cam.group_id).first()
+        venue_id = grp.venue_id if grp else None
+    require_permission(db, admin, "cameras.manage", venue_id=venue_id)
     ok = restart_camera_worker(db, camera_id)
     if not ok:
         from fastapi import HTTPException

@@ -135,3 +135,13 @@ def decrypt_secret(ciphertext: str) -> str:
         return Fernet(key.encode()).decrypt(ciphertext.encode()).decode()
     except InvalidToken as exc:
         raise HTTPException(status_code=500, detail="Failed to decrypt stored secret.") from exc
+
+
+def decode_stored_uri(stored: str) -> str:
+    if not stored:
+        return ""
+    if stored.startswith("enc:"):
+        return decrypt_secret(stored[4:])
+    if stored.startswith("plain:"):
+        return stored[6:]
+    return decrypt_secret(stored)

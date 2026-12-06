@@ -204,8 +204,7 @@ def test_public_register_requires_name_email_and_terms(client: TestClient):
     assert patch_me.json()["full_name"] == "Alex R. Updated"
 
     users_res = client.get("/api/v1/auth/users", headers=op_headers)
-    assert users_res.status_code == 200
-    assert len(users_res.json()["items"]) == 1
+    assert users_res.status_code == 403
 
     # Operator cannot promote themselves
     uid = me_res.json()["id"]

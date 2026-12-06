@@ -193,8 +193,8 @@ class ATZRIEngine:
         w = self.weights
 
         # Normalized camera indicators in [0, 1]
-        O = min(1.0, occupancy / max(1, max_occupancy))
-        D = min(1.0, (density_sqm / max(0.1, density_limit))) if density_sqm is not None else O
+        O = max(0.0, min(1.0, occupancy / max(1, max_occupancy)))
+        D = max(0.0, min(1.0, (density_sqm / max(0.1, density_limit)))) if density_sqm is not None else O
         M = max(0.0, min(1.0, motion_anomaly))
         F = max(0.0, min(1.0, flow_inconsistency))
         Z = 1.0 if (zone_type in ("restricted", "danger") and occupancy > 0) else 0.0

@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from .audit import record_audit
 from .config import get_settings
 from .db import get_db
-from .models import AdminAccount, Alert, AlertRule, Camera, Incident, IncidentEvent, Zone
+from .models import AdminAccount, Alert, AlertRule, Camera, CameraGroup, Incident, IncidentEvent, Zone
+from .rbac import assert_camera_access, assert_venue_access, resolve_scoped_camera_ids
 from .routes_auth import get_current_admin
 from .security import decode_token
 from .vision_bridge import get_worker, sync_camera_geometry
@@ -66,8 +67,8 @@ PLAYBOOKS: dict[str, dict] = {
     "restricted_intrusion": {
         "title": "Restricted Zone Intrusion Playbook",
         "steps": [
-            "Inspect the camera snapshot to confirm unauthorized entry vs. maintenance staff.",
-            "Dispatch security contact with the zone location and live snapshot.",
+            "Inspect the live camera feed to confirm unauthorized entry vs. maintenance staff.",
+            "Dispatch security contact with the zone location and live status.",
             "Convert to an Incident if intrusion persists beyond 30 seconds.",
         ],
     },
@@ -98,7 +99,75 @@ PLAYBOOKS: dict[str, dict] = {
 }
 
 
-def _serialize_alert(a: Alert) -> dict:
+def compute_alert_priority(
+    a: Alert,
+    *,
+    atzri_score: float = 0.0,
+    zone_type: str = "normal",
+    available_responders: int | None = None,
+) -> tuple[int, str, list[str]]:
+    """Transparent, explainable alert prioritization score (0-100) that never overrides operator judgment."""
+    score = 0
+    reasons: list[str] = []
+
+    sev = (a.severity or "warning").lower()
+    if sev == "critical":
+        score += 40
+        reasons.append("severity=critical (+40)")
+    elif sev == "warning":
+        score += 22
+        reasons.append("severity=warning (+22)")
+    else:
+        score += 10
+        reasons.append(f"severity={sev} (+10)")
+
+    if atzri_score >= 75:
+        score += 25
+        reasons.append(f"ATZRI={atzri_score:.1f} CRITICAL (+25)")
+    elif atzri_score >= 50:
+        score += 15
+        reasons.append(f"ATZRI={atzri_score:.1f} HIGH (+15)")
+    elif atzri_score >= 25:
+        score += 8
+        reasons.append(f"ATZRI={atzri_score:.1f} MODERATE (+8)")
+
+    if zone_type in ("restricted", "danger", "emergency"):
+        score += 15
+        reasons.append(f"zone_type={zone_type} (+15)")
+
+    if a.status == "escalated":
+        score += 10
+        reasons.append("status=escalated (+10)")
+
+    if a.created_at is not None:
+        c_at = a.created_at if a.created_at.tzinfo else a.created_at.replace(tzinfo=timezone.utc)
+        age_sec = max(0.0, (datetime.now(timezone.utc) - c_at).total_seconds())
+        if age_sec >= 120.0 and a.status in ("open", "escalated"):
+            score += 5
+            reasons.append(f"unacked_duration={int(age_sec)}s (+5)")
+
+    if available_responders is not None and available_responders == 0:
+        score += 5
+        reasons.append("zero_available_responders (+5)")
+
+    score = max(0, min(100, score))
+    band = "P1" if score >= 75 else ("P2" if score >= 50 else ("P3" if score >= 25 else "P4"))
+    return score, band, reasons
+
+
+def _serialize_alert(
+    a: Alert,
+    *,
+    atzri_score: float = 0.0,
+    zone_type: str = "normal",
+    available_responders: int | None = None,
+) -> dict:
+    p_score, p_band, p_reasons = compute_alert_priority(
+        a,
+        atzri_score=atzri_score,
+        zone_type=zone_type,
+        available_responders=available_responders,
+    )
     playbook = PLAYBOOKS.get(
         a.alert_type,
         {
@@ -123,6 +192,9 @@ def _serialize_alert(a: Alert) -> dict:
         "threshold_value": a.threshold_value,
         "snapshot_key": a.snapshot_key,
         "clip_key": a.clip_key,
+        "priority_score": p_score,
+        "priority_band": p_band,
+        "priority_reasons": p_reasons,
         "playbook": playbook,
         "created_at": a.created_at.isoformat() if a.created_at else None,
         "acknowledged_at": a.acknowledged_at.isoformat() if a.acknowledged_at else None,
@@ -132,10 +204,19 @@ def _serialize_alert(a: Alert) -> dict:
 @router.get("/rules")
 def list_rules(
     zone_id: str | None = None,
+    venue_id: str | None = None,
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    cam_ids = resolve_scoped_camera_ids(db, admin, venue_id)
     q = db.query(AlertRule)
+    if cam_ids is not None:
+        if not cam_ids:
+            return {"items": []}
+        allowed_zone_ids = [z_id for (z_id,) in db.query(Zone.id).filter(Zone.camera_id.in_(cam_ids)).all()]
+        if not allowed_zone_ids:
+            return {"items": []}
+        q = q.filter(AlertRule.zone_id.in_(allowed_zone_ids))
     if zone_id:
         q = q.filter(AlertRule.zone_id == zone_id)
     return {"items": [_serialize_rule(r) for r in q.all()]}
@@ -151,6 +232,7 @@ def create_rule(
     zone = db.query(Zone).filter(Zone.id == body.zone_id).first()
     if not zone:
         raise HTTPException(status_code=404, detail="Zone not found")
+    assert_camera_access(db, admin, zone.camera_id)
     rule = AlertRule(**body.model_dump())
     db.add(rule)
     db.commit()
@@ -179,6 +261,9 @@ def update_rule(
     rule = db.query(AlertRule).filter(AlertRule.id == rule_id).first()
     if not rule:
         raise HTTPException(status_code=404, detail="Rule not found")
+    zone = db.query(Zone).filter(Zone.id == rule.zone_id).first()
+    if zone:
+        assert_camera_access(db, admin, zone.camera_id)
     for k, v in body.model_dump(exclude_none=True).items():
         setattr(rule, k, v)
     db.commit()
@@ -199,6 +284,8 @@ def delete_rule(
     if not rule:
         raise HTTPException(status_code=404, detail="Rule not found")
     zone = db.query(Zone).filter(Zone.id == rule.zone_id).first()
+    if zone:
+        assert_camera_access(db, admin, zone.camera_id)
     db.delete(rule)
     db.commit()
     if zone:
@@ -211,10 +298,20 @@ def list_alerts(
     severity: str | None = None,
     camera_id: str | None = None,
     zone_id: str | None = None,
+    venue_id: str | None = None,
+    sort_by: str = Query(default="created_at", pattern="^(created_at|priority)$"),
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    from .models import Responder
+    from .vision_bridge import get_live_telemetry
+
+    cam_ids = resolve_scoped_camera_ids(db, admin, venue_id)
+    if cam_ids is not None and not cam_ids:
+        return {"items": []}
     q = db.query(Alert)
+    if cam_ids is not None:
+        q = q.filter(Alert.camera_id.in_(cam_ids))
     if status_filter:
         q = q.filter(Alert.status == status_filter)
     if severity:
@@ -224,7 +321,25 @@ def list_alerts(
     if zone_id:
         q = q.filter(Alert.zone_id == zone_id)
     rows = q.order_by(Alert.created_at.desc()).limit(100).all()
-    return {"items": [_serialize_alert(a) for a in rows]}
+
+    live = get_live_telemetry(db, camera_ids=cam_ids)
+    atzri_by_zone = {z.get("zone_id"): float(z.get("atzri_score", 0.0) or 0.0) for z in live.get("zones", [])}
+    zone_ids = {a.zone_id for a in rows if a.zone_id}
+    ztype_by_id = {z.id: z.zone_type for z in db.query(Zone).filter(Zone.id.in_(zone_ids)).all()} if zone_ids else {}
+    avail_resp = db.query(Responder).filter(Responder.account_status == "active", Responder.availability_status == "available").count()
+
+    items = [
+        _serialize_alert(
+            a,
+            atzri_score=atzri_by_zone.get(a.zone_id, 0.0),
+            zone_type=ztype_by_id.get(a.zone_id, "normal"),
+            available_responders=avail_resp,
+        )
+        for a in rows
+    ]
+    if sort_by == "priority":
+        items.sort(key=lambda x: (x["priority_score"], x["created_at"] or ""), reverse=True)
+    return {"items": items}
 
 
 @router.delete("/alerts")
@@ -235,7 +350,12 @@ def clear_alerts(
     db: Session = Depends(get_db),
 ) -> dict:
     """Clear stored alerts (optionally filtered by alert_type)."""
+    cam_ids = resolve_scoped_camera_ids(db, admin, None)
+    if cam_ids is not None and not cam_ids:
+        return {"deleted": 0}
     q = db.query(Alert)
+    if cam_ids is not None:
+        q = q.filter(Alert.camera_id.in_(cam_ids))
     if alert_type:
         q = q.filter(Alert.alert_type == alert_type)
     deleted = q.delete(synchronize_session=False)
@@ -268,13 +388,6 @@ def trigger_overcrowding_alert(
         first_cam = db.query(Camera).first()
         cam_id = first_cam.id if first_cam else None
 
-    snap_key = ""
-    clip_key = ""
-    if cam_id:
-        worker = get_worker(cam_id)
-        if worker is not None:
-            snap_key, clip_key = worker.ring.snapshot_and_clip(get_settings().media_dir, fps=max(2.0, worker.metrics.fps or 5.0))
-
     alert = Alert(
         camera_id=cam_id,
         alert_type="overcrowding",
@@ -283,8 +396,8 @@ def trigger_overcrowding_alert(
         explanation=f"Overcrowding: occupancy {body.occupancy} exceeded limit {body.threshold}",
         measured_value=float(body.occupancy),
         threshold_value=float(body.threshold),
-        snapshot_key=snap_key,
-        clip_key=clip_key,
+        snapshot_key="",
+        clip_key="",
     )
     db.add(alert)
     db.commit()
@@ -302,6 +415,8 @@ def ack_alert(
     alert = db.query(Alert).filter(Alert.id == alert_id).first()
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
+    if alert.camera_id:
+        assert_camera_access(db, admin, alert.camera_id)
     alert.status = "acknowledged"
     alert.acknowledged_at = datetime.now(timezone.utc)
     db.commit()
@@ -320,6 +435,8 @@ def false_alarm_alert(
     alert = db.query(Alert).filter(Alert.id == alert_id).first()
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
+    if alert.camera_id:
+        assert_camera_access(db, admin, alert.camera_id)
     alert.status = "false_alarm"
     alert.acknowledged_at = datetime.now(timezone.utc)
     db.commit()
@@ -338,6 +455,8 @@ def convert_alert_to_incident(
     alert = db.query(Alert).filter(Alert.id == alert_id).first()
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
+    if alert.camera_id:
+        assert_camera_access(db, admin, alert.camera_id)
     from .routes_incidents import create_or_correlate_incident_from_alert
 
     inc, _created = create_or_correlate_incident_from_alert(
@@ -360,15 +479,31 @@ def get_media_file(
     key: str,
     token: str | None = Query(default=None),
     request: Request = None,
+    db: Session = Depends(get_db),
 ):
     auth_header = request.headers.get("Authorization", "") if request else ""
     bearer = auth_header.removeprefix("Bearer ").strip() if auth_header.startswith("Bearer ") else token
     if not bearer:
         raise HTTPException(status_code=401, detail="Authentication required")
-    decode_token(bearer, "access")
+    tok_payload = decode_token(bearer, "access")
+    admin = db.query(AdminAccount).filter(AdminAccount.username == tok_payload.get("sub")).first()
+    if not admin or not getattr(admin, "is_active", True):
+        raise HTTPException(status_code=401, detail="Account not found or inactive")
 
     base = Path(get_settings().media_dir).resolve()
     target = (base / key).resolve()
-    if not str(target).startswith(str(base)) or not target.is_file():
+    if not str(target).startswith(str(base)):
+        raise HTTPException(status_code=404, detail="Media file not found")
+    rel_parts = target.relative_to(base).parts if target != base else ()
+    if rel_parts and rel_parts[0] in {"snapshots", "clips", "uploads"}:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Camera media retrieval is disabled by the privacy policy",
+        )
+    if rel_parts and rel_parts[0] == "floorplans" and len(rel_parts) >= 2:
+        grp = db.query(CameraGroup).filter(CameraGroup.floor_plan_image == f"floorplans/{rel_parts[1]}").first()
+        if grp and grp.venue_id:
+            assert_venue_access(db, admin, grp.venue_id)
+    if not target.is_file():
         raise HTTPException(status_code=404, detail="Media file not found")
     return FileResponse(target)

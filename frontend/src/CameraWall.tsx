@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, Grid2x2, Grid3x3, Maximize2, Plus, Trash2, Upload, Eye, EyeOff, AlertTriangle, Image as ImageIcon } from "lucide-react";
+import { Camera, Grid2x2, Grid3x3, Maximize2, Plus, Trash2, Eye, EyeOff, AlertTriangle } from "lucide-react";
 
 export interface CameraItem {
   id: string;
@@ -29,9 +29,10 @@ interface OvercrowdAlert {
 
 interface Props {
   token: string;
+  activeVenueId?: string;
 }
 
-export function CameraWall({ token }: Props) {
+export function CameraWall({ token, activeVenueId = "" }: Props) {
   const [cameras, setCameras] = useState<CameraItem[]>([]);
   const [grid, setGrid] = useState<1 | 2 | 3>(2);
   const [fullscreenId, setFullscreenId] = useState<string | null>(null);
@@ -53,10 +54,11 @@ export function CameraWall({ token }: Props) {
   const authHeaders = { Authorization: `Bearer ${token}` };
 
   async function refresh() {
+    const vq = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
     try {
       const [cRes, aRes] = await Promise.all([
-        fetch("/api/v1/cameras", { headers: authHeaders }),
-        fetch("/api/v1/alerts", { headers: authHeaders }),
+        fetch(`/api/v1/cameras${vq}`, { headers: authHeaders }),
+        fetch(`/api/v1/alerts${vq}`, { headers: authHeaders }),
       ]);
       if (cRes.ok) {
         const data = await cRes.json();
@@ -124,7 +126,9 @@ export function CameraWall({ token }: Props) {
 
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, 3000);
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 3000);
     return () => clearInterval(timer);
   }, [token]);
 
@@ -159,40 +163,6 @@ export function CameraWall({ token }: Props) {
     }
   }
 
-  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 3 * 1024 * 1024 * 1024) {
-      setMsg("File exceeds 3 GB maximum limit.");
-      return;
-    }
-    setBusy(true);
-    setMsg(null);
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/v1/cameras/upload", {
-        method: "POST",
-        headers: authHeaders,
-        body: form,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg(data.detail || "Upload failed");
-      } else {
-        setSourceType("file");
-        setSourceUri(data.path);
-        const kind = data.media_type === "photo" ? "photo" : "video";
-        setMsg(`Uploaded ${kind}: ${data.filename}. Click + Add to register.`);
-      }
-    } catch {
-      setMsg("Network error during upload.");
-    } finally {
-      setBusy(false);
-      e.target.value = "";
-    }
-  }
-
   async function handleDelete(id: string) {
     try {
       await fetch(`/api/v1/cameras/${id}`, { method: "DELETE", headers: authHeaders });
@@ -214,18 +184,9 @@ export function CameraWall({ token }: Props) {
             <Camera className="w-4 h-4 text-emerald-400" />
             Register Camera or Video Source
           </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
-              Upload Video (≤3 GB, 4h)
-              <input type="file" accept=".mp4,.avi,.mov,.mkv,.webm" onChange={handleUpload} className="hidden" />
-            </label>
-            <label className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-600/15 px-3 py-1.5 text-xs text-emerald-300 hover:bg-emerald-600/25 cursor-pointer">
-              <ImageIcon className="w-3.5 h-3.5" />
-              Upload Photo
-              <input type="file" accept=".jpg,.jpeg,.png,.webp,.bmp" onChange={handleUpload} className="hidden" />
-            </label>
-          </div>
+          <span className="inline-flex items-center rounded-lg border border-emerald-500/30 bg-emerald-950/40 px-3 py-1.5 text-[11px] text-emerald-300">
+            Zero-Persistence Privacy Mode: live streams only (media uploads disabled)
+          </span>
         </div>
 
         <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-5 gap-3">
@@ -262,7 +223,7 @@ export function CameraWall({ token }: Props) {
             aria-label="Camera Source Type"
             className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           >
-            <option value="file">Uploaded Video / Photo</option>
+            <option value="file">Local Sample Video</option>
             <option value="webcam">Webcam</option>
             <option value="webcam_secondary">USB Webcam (Secondary Camera)</option>
             <option value="http">HTTP / IP Webcam</option>
@@ -481,13 +442,9 @@ export function CameraWall({ token }: Props) {
                   <div className="text-xs font-semibold text-rose-300">{a.explanation}</div>
                   <div className="text-[11px] text-slate-400">Logged at {a.created_at}</div>
                 </div>
-                {a.snapshot_key && (
-                  <img
-                    src={`/api/v1/media/${a.snapshot_key}?token=${encodeURIComponent(token)}`}
-                    alt="Overcrowding snapshot"
-                    className="w-28 h-16 object-cover rounded border border-slate-700 shrink-0"
-                  />
-                )}
+                <span className="text-[10px] font-mono-data text-slate-400 border border-slate-800 rounded px-2 py-0.5 shrink-0">
+                  Metadata only · Zero-media privacy
+                </span>
               </div>
             ))}
           </div>

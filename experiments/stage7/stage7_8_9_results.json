@@ -1,0 +1,139 @@
+{
+  "scalability_trials": [
+    {
+      "streams": 1,
+      "trial": 1,
+      "agg_fps": 12.0,
+      "per_cam_fps_mean": 12.0,
+      "p50_ms": 34.25,
+      "p95_ms": 40.9,
+      "p99_ms": 46.47,
+      "total_drops": 0,
+      "total_adaptive_skips": 0,
+      "scheduler_timeouts": 0,
+      "peak_conc": 1,
+      "cpu_mean_pct": 54.8,
+      "rss_start_mb": 378.58,
+      "rss_end_mb": 506.77
+    },
+    {
+      "streams": 1,
+      "trial": 2,
+      "agg_fps": 10.7,
+      "per_cam_fps_mean": 10.7,
+      "p50_ms": 35.68,
+      "p95_ms": 52.79,
+      "p99_ms": 181.55,
+      "total_drops": 0,
+      "total_adaptive_skips": 1,
+      "scheduler_timeouts": 0,
+      "peak_conc": 1,
+      "cpu_mean_pct": 54.6,
+      "rss_start_mb": 417.64,
+      "rss_end_mb": 517.68
+    },
+    {
+      "streams": 2,
+      "trial": 1,
+      "agg_fps": 16.4,
+      "per_cam_fps_mean": 8.2,
+      "p50_ms": 67.55,
+      "p95_ms": 78.93,
+      "p99_ms": 572.67,
+      "total_drops": 0,
+      "total_adaptive_skips": 0,
+      "scheduler_timeouts": 0,
+      "peak_conc": 2,
+      "cpu_mean_pct": 59.8,
+      "rss_start_mb": 440.14,
+      "rss_end_mb": 631.27
+    },
+    {
+      "streams": 2,
+      "trial": 2,
+      "agg_fps": 16.7,
+      "per_cam_fps_mean": 8.35,
+      "p50_ms": 66.22,
+      "p95_ms": 75.0,
+      "p99_ms": 747.13,
+      "total_drops": 0,
+      "total_adaptive_skips": 0,
+      "scheduler_timeouts": 0,
+      "peak_conc": 2,
+      "cpu_mean_pct": 58.7,
+      "rss_start_mb": 486.99,
+      "rss_end_mb": 658.11
+    },
+    {
+      "streams": 4,
+      "trial": 1,
+      "agg_fps": 20.6,
+      "per_cam_fps_mean": 5.15,
+      "p50_ms": 94.06,
+      "p95_ms": 112.41,
+      "p99_ms": 1175.19,
+      "total_drops": 0,
+      "total_adaptive_skips": 100,
+      "scheduler_timeouts": 0,
+      "peak_conc": 4,
+      "cpu_mean_pct": 58.7,
+      "rss_start_mb": 515.06,
+      "rss_end_mb": 915.79
+    },
+    {
+      "streams": 4,
+      "trial": 2,
+      "agg_fps": 20.7,
+      "per_cam_fps_mean": 5.17,
+      "p50_ms": 87.62,
+      "p95_ms": 97.02,
+      "p99_ms": 1076.85,
+      "total_drops": 0,
+      "total_adaptive_skips": 105,
+      "scheduler_timeouts": 0,
+      "peak_conc": 4,
+      "cpu_mean_pct": 59.7,
+      "rss_start_mb": 623.3,
+      "rss_end_mb": 982.27
+    },
+    {
+      "streams": 6,
+      "trial": 1,
+      "agg_fps": 20.9,
+      "per_cam_fps_mean": 3.48,
+      "p50_ms": 106.07,
+      "p95_ms": 522.93,
+      "p99_ms": 1105.63,
+      "total_drops": 4,
+      "total_adaptive_skips": 221,
+      "scheduler_timeouts": 4,
+      "peak_conc": 4,
+      "cpu_mean_pct": 58.5,
+      "rss_start_mb": 676.92,
+      "rss_end_mb": 1217.08
+    }
+  ],
+  "e2e_scenarios": {
+    "sc1_live_and_ws": {
+      "live_status": 200,
+      "ws_type": "telemetry.update",
+      "ws_first_frame_ms": 0.44,
+      "total_ms": 796.82
+    },
+    "sc4_venue_isolation": {
+      "v1_access_v2_cam_status": 404
+    },
+    "sc2_sc5_incident_dispatch_resolve": {
+      "incident_id": "5f04947a-4d90-4701-9dfc-7fb1cc2a247e",
+      "token_page_status": 404,
+      "responder_update_status": 405,
+      "resolve_status": 200,
+      "resolved_state": "resolved",
+      "elapsed_ms": 184.57
+    },
+    "sc3_disconnect_reconnect": {
+      "stop_status": 405,
+      "restart_status": 405
+    }
+  }
+}

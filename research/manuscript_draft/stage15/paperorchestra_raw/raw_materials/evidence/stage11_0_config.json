@@ -1,0 +1,56 @@
+{
+  "stage": "11.0",
+  "git_branch": "main",
+  "git_commit": "e7aa2b415284da7b9fbb74cbdb7602d450165f27",
+  "os": "Windows-11-10.0.26200-SP0",
+  "python": "3.14.0",
+  "cpu_physical_cores": 12,
+  "cpu_logical_cores": 16,
+  "ram_gb": 15.65,
+  "packages": {
+    "torch": "2.14.1+cpu",
+    "cuda_available": false,
+    "onnxruntime": "1.32.0",
+    "onnxruntime_providers": [
+      "AzureExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "opencv": "4.14.0",
+    "ultralytics": "8.4.185",
+    "sqlalchemy": "2.1.9",
+    "numpy": "2.5.4",
+    "psutil": "7.2.2",
+    "matplotlib": "3.11.2"
+  },
+  "seeds": {
+    "python_random": 42,
+    "numpy": 42,
+    "torch": 42
+  },
+  "artifacts": {
+    "models/person-detector.pt": {
+      "bytes": 5613764,
+      "sha256": "0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1"
+    },
+    "models/person-detector.onnx": {
+      "bytes": 10741398,
+      "sha256": "5ca0add95b984adc17f4d4513b22d5d96f807684ffcc2857b8f0ccfd93fdb746"
+    },
+    "samples/demo_crowd.mp4": {
+      "bytes": 1190734,
+      "sha256": "e725a3e1ff6be5cf12b625064ca0b40f8f50900d01572612221c206d8a13695b"
+    },
+    "samples/crossing_test.mp4": {
+      "bytes": 145423,
+      "sha256": "26f2ac290f3545d22f84bc21468f94f09ab7c0ad7cea08a01be8319f8c37d7c5"
+    },
+    "samples/demo.mp4": {
+      "bytes": 1190734,
+      "sha256": "e725a3e1ff6be5cf12b625064ca0b40f8f50900d01572612221c206d8a13695b"
+    }
+  },
+  "coco128": {
+    "images": 128,
+    "labels": 128
+  }
+}

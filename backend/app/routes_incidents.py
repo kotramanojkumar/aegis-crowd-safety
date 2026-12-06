@@ -14,6 +14,7 @@ from .config import get_settings
 from .db import get_db
 from .models import AdminAccount, Alert, Camera, CameraGroup, Incident, IncidentEvent
 from .pdf_report import build_text_pdf
+from .rbac import assert_venue_access, get_authorized_venue_ids
 from .routes_auth import get_current_admin
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"])
@@ -87,10 +88,9 @@ def _resolve_venue_for_camera(db: Session, camera_id: str | None) -> str | None:
     return None
 
 
-def _enforce_venue_access(admin: AdminAccount, inc: Incident) -> None:
-    scoped_venue = getattr(admin, "venue_id", None)
-    if scoped_venue and inc.venue_id and inc.venue_id != scoped_venue:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-venue incident access denied")
+def _enforce_venue_access(db: Session, admin: AdminAccount, inc: Incident) -> None:
+    if inc.venue_id:
+        assert_venue_access(db, admin, inc.venue_id)
 
 
 def _check_version(inc: Incident, expected_version: int | None) -> None:
@@ -237,13 +237,13 @@ def list_incidents(
     db: Session = Depends(get_db),
 ) -> dict:
     query = db.query(Incident)
-    scoped_venue = getattr(admin, "venue_id", None)
-    if scoped_venue and venue_id and venue_id != scoped_venue:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-venue incident access denied")
-    if scoped_venue:
-        query = query.filter(Incident.venue_id == scoped_venue)
-    elif venue_id:
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
         query = query.filter(Incident.venue_id == venue_id)
+    else:
+        allowed_venues = get_authorized_venue_ids(db, admin)
+        if allowed_venues is not None:
+            query = query.filter(Incident.venue_id.in_(allowed_venues)) if allowed_venues else query.filter(False)
     if status_filter:
         query = query.filter(Incident.status == status_filter)
     if severity:
@@ -272,13 +272,13 @@ def incident_stats(
     db: Session = Depends(get_db),
 ) -> dict:
     query = db.query(Incident)
-    scoped_venue = getattr(admin, "venue_id", None)
-    if scoped_venue and venue_id and venue_id != scoped_venue:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-venue incident access denied")
-    if scoped_venue:
-        query = query.filter(Incident.venue_id == scoped_venue)
-    elif venue_id:
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
         query = query.filter(Incident.venue_id == venue_id)
+    else:
+        allowed_venues = get_authorized_venue_ids(db, admin)
+        if allowed_venues is not None:
+            query = query.filter(Incident.venue_id.in_(allowed_venues)) if allowed_venues else query.filter(False)
     rows = query.all()
 
     by_status: dict[str, int] = {}
@@ -325,7 +325,9 @@ def create_incident(
     if getattr(admin, "role", "operator") == "responder":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Responders cannot create incidents")
 
-    venue_id = getattr(admin, "venue_id", None) or body.venue_id or _resolve_venue_for_camera(db, body.camera_id)
+    venue_id = body.venue_id or getattr(admin, "venue_id", None) or _resolve_venue_for_camera(db, body.camera_id)
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
 
     # Prevent duplicate active incident for the same zone + category
     if body.zone_id:
@@ -378,7 +380,7 @@ def get_incident(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue_access(admin, inc)
+    _enforce_venue_access(db, admin, inc)
     return _serialize_incident(inc, include_events=True)
 
 
@@ -393,7 +395,7 @@ def transition_incident(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue_access(admin, inc)
+    _enforce_venue_access(db, admin, inc)
     _check_version(inc, body.expected_version)
 
     if body.to_status == "closed" and getattr(admin, "role", "operator") == "responder":
@@ -462,7 +464,7 @@ def assign_incident(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue_access(admin, inc)
+    _enforce_venue_access(db, admin, inc)
     _check_version(inc, body.expected_version)
     if inc.status in ("resolved", "closed"):
         raise HTTPException(status_code=422, detail=f"Cannot assign incident in '{inc.status}' state")
@@ -509,7 +511,7 @@ def escalate_incident(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue_access(admin, inc)
+    _enforce_venue_access(db, admin, inc)
     _check_version(inc, body.expected_version)
     if inc.status in ("resolved", "closed"):
         raise HTTPException(status_code=422, detail=f"Cannot escalate incident in '{inc.status}' state")
@@ -555,7 +557,7 @@ def resolve_incident(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue_access(admin, inc)
+    _enforce_venue_access(db, admin, inc)
     _check_version(inc, body.expected_version)
     if "resolved" not in VALID_TRANSITIONS.get(inc.status, set()):
         raise HTTPException(
@@ -603,7 +605,7 @@ def add_incident_note(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue_access(admin, inc)
+    _enforce_venue_access(db, admin, inc)
 
     attachment_key = ""
     if file is not None and file.filename:
@@ -643,7 +645,7 @@ def incident_pdf_report(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue_access(admin, inc)
+    _enforce_venue_access(db, admin, inc)
 
     c_at = _aware(inc.created_at)
     a_at = _aware(inc.acknowledged_at)

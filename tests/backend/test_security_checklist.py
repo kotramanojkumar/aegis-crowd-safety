@@ -50,3 +50,19 @@ def test_mobile_ingest_token_cannot_access_admin_routes(authed_client):
     # Mobile ingest token must NOT grant admin access to settings or audit
     assert tc.get("/api/v1/settings", headers={"Authorization": f"Bearer {ingest_token}"}).status_code == 401
     assert tc.get("/api/v1/audit", headers={"Authorization": f"Bearer {ingest_token}"}).status_code == 401
+
+
+def test_debug_pipeline_and_ws_require_admin_auth(authed_client):
+    tc, token = authed_client
+    assert tc.get("/api/v1/debug/pipeline").status_code == 401
+    ok_res = tc.get("/api/v1/debug/pipeline", headers={"Authorization": f"Bearer {token}"})
+    assert ok_res.status_code == 200
+
+    with pytest.raises(Exception):
+        with tc.websocket_connect("/ws/debug"):
+            pass
+
+    with tc.websocket_connect(f"/ws/debug?token={token}") as ws:
+        msg = ws.receive_json()
+        assert msg["type"] == "debug.update"
+        assert "payload" in msg

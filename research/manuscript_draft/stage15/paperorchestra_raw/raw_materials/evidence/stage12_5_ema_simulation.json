@@ -1,0 +1,72 @@
+{
+  "alpha_0.20": {
+    "alpha": 0.2,
+    "step_time_to_HIGH_steps": 3,
+    "step_time_to_CRITICAL_steps": 11,
+    "step_overshoot": 0.0,
+    "ramp_lag_to_HIGH_steps": 4,
+    "ramp_lag_to_CRITICAL_steps": 5,
+    "recovery_steps_to_clear_HIGH": 3,
+    "recovery_steps_to_LOW": 15,
+    "noise_sd_ratio": 0.303,
+    "noise_level_flips_with_hyst": 0,
+    "noise_level_flips_no_hyst": 0,
+    "noise_false_HIGH_steps": 0
+  },
+  "alpha_0.35": {
+    "alpha": 0.35,
+    "step_time_to_HIGH_steps": 1,
+    "step_time_to_CRITICAL_steps": 5,
+    "step_overshoot": 0.0,
+    "ramp_lag_to_HIGH_steps": 2,
+    "ramp_lag_to_CRITICAL_steps": 2,
+    "recovery_steps_to_clear_HIGH": 1,
+    "recovery_steps_to_LOW": 8,
+    "noise_sd_ratio": 0.45,
+    "noise_level_flips_with_hyst": 1,
+    "noise_level_flips_no_hyst": 5,
+    "noise_false_HIGH_steps": 7
+  },
+  "alpha_0.50": {
+    "alpha": 0.5,
+    "step_time_to_HIGH_steps": 0,
+    "step_time_to_CRITICAL_steps": 3,
+    "step_overshoot": 0.0,
+    "ramp_lag_to_HIGH_steps": 1,
+    "ramp_lag_to_CRITICAL_steps": 1,
+    "recovery_steps_to_clear_HIGH": 1,
+    "recovery_steps_to_LOW": 4,
+    "noise_sd_ratio": 0.583,
+    "noise_level_flips_with_hyst": 7,
+    "noise_level_flips_no_hyst": 7,
+    "noise_false_HIGH_steps": 13
+  },
+  "alpha_0.70": {
+    "alpha": 0.7,
+    "step_time_to_HIGH_steps": 0,
+    "step_time_to_CRITICAL_steps": 2,
+    "step_overshoot": 0.0,
+    "ramp_lag_to_HIGH_steps": 1,
+    "ramp_lag_to_CRITICAL_steps": 0,
+    "recovery_steps_to_clear_HIGH": 0,
+    "recovery_steps_to_LOW": 2,
+    "noise_sd_ratio": 0.748,
+    "noise_level_flips_with_hyst": 13,
+    "noise_level_flips_no_hyst": 17,
+    "noise_false_HIGH_steps": 24
+  },
+  "alpha_1.00": {
+    "alpha": 1.0,
+    "step_time_to_HIGH_steps": 0,
+    "step_time_to_CRITICAL_steps": 0,
+    "step_overshoot": 0.0,
+    "ramp_lag_to_HIGH_steps": 0,
+    "ramp_lag_to_CRITICAL_steps": 0,
+    "recovery_steps_to_clear_HIGH": 0,
+    "recovery_steps_to_LOW": 0,
+    "noise_sd_ratio": 1.002,
+    "noise_level_flips_with_hyst": 19,
+    "noise_level_flips_no_hyst": 25,
+    "noise_false_HIGH_steps": 28
+  }
+}

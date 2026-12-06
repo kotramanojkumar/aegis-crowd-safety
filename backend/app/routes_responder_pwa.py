@@ -430,6 +430,8 @@ def pwa_push_status(
         "vapid_public_key": os.getenv("CS_VAPID_PUBLIC_KEY", ""),
         "active_subscriptions": len(subs),
         "browser_permission_required": True,
+        "delivery_implemented": False,
+        "delivery_note": "Push subscriptions are stored, but server-side Web Push delivery is not configured in this build.",
     }
 
 

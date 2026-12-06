@@ -1,0 +1,23 @@
+# Stage 12.7 — Research Claim-to-Evidence Matrix
+
+**Date:** 2026-12-06
+
+| # | Proposed Claim | Relevant Source | Relevant Experiment / Dataset | Independent Samples | Metric & Result | Evidence Limitations | Final Status |
+|---|---|---|---|---:|---|---|---|
+| 1 | **CPU-efficient crowd monitoring** | `vision/pipeline.py` | Stage 11.4 (`demo_crowd.mp4` in RAM, 5 trials/config); Stage 9 (`COCO128`, 126 paired imgs) | `5` trials/config; `126` images | `15.97 ± 1.76 FPS` (`N=1` PyTorch), `30.40 FPS` (`N=4`), `AP50 = 0.6360` | `N=6` drops to `5.12 FPS/cam`; ONNX is `5.16 FPS`; single CPU model tested | **PARTIALLY SUPPORTED** |
+| 2 | **Fair multi-camera inference scheduling** | `vision/scheduler.py` | Stage 11.4 (`N=1, 2, 4, 6` PyTorch, `max_concurrent=4`) | `5` trials/config (`25` total) | `0` starved cameras, `0` timeouts, `0` drops, `peak_concurrent <= 4`, `100%` cleanup | Tested under homogeneous synthetic loop load (`demo_crowd.mp4`), not heterogeneous RTSP jitter | **SUPPORTED** |
+| 3 | **Anonymous crowd tracking** | `vision/pipeline.py` (`PersonTracker`) | Stage 11.1 (`MOT17` feasibility); Stage 11.3 (`demo_crowd.mp4`, `crossing_test.mp4`) | `0` (MOT17) / `9` windows | MOTA/IDF1/HOTA: **`NOT EVALUATED`**; camera-scoped IDs observed qualitatively (`2–4` IDs) | `MOT17.zip` (`5.86 GB`) blocked evaluation; tracking accuracy unmeasured | **NOT EVALUATED** (for tracking accuracy) |
+| 4 | **ATZRI multi-signal risk assessment** | `vision/atzri.py` | Stage 11.2 (10 synthetic scenarios); Stage 11.3 (`9` benign windows) | `10` synthetic scenarios; `9` benign windows | Synthetic: `6/6` scenarios, `F1=0.8133`, `7.33`-step lag; Video: `9/9` (`1.0000` spec.) | Stage 11.2 labels are algorithm-derived (Stage 12.2); Stage 11.3 has `0` hazard windows | **PARTIALLY SUPPORTED** |
+| 5 | **Environmental risk integration** | `vision/atzri.py` (`EnvironmentSignal`) | Stage 11.2 (`S8_severe_weather_fresh`), Stage 12.1 math audit | `1` synthetic scenario + unit checks | Enables `S8` detection (`+15.0` max pts, cannot dilute `camera_score`) | Synthetic stress test only; no real-world weather-correlated crowd incident dataset | **PARTIALLY SUPPORTED** |
+| 6 | **Counterflow-based risk enhancement** | `vision/motion.py`, `vision/atzri.py` | Stage 11.2 (`S3_counterflow_bottleneck`, Config C vs A/B) | `1` synthetic scenario | `C` cuts FP from `22` to `2` (`F1=0.9173`) | Synthetic regime input (`M=0.82, F=0.88`), not real optical-flow ground truth | **PARTIALLY SUPPORTED** |
+| 7 | **Staleness attenuation** | `vision/atzri.py` (`freshness_factor=0.5`) | Stage 11.2 (`S9_stale_weather_benign`, Config G vs F), Stage 12.1 | `1` synthetic scenario + math check | Drops `S9` false HIGH steps from `31` (Config F) to `0` (Config G) | Synthetic scenario; real-world sensor-staleness distribution unmeasured | **PARTIALLY SUPPORTED** |
+| 8 | **Privacy-preserving zero-persistence processing** | `vision/media_buffer.py`, `pipeline.py`, `vision_bridge.py` | Stage 11.7 & 12.6 code + FS audit; `test_phase6_security.py` | Full codebase + `data/` FS scan | `0` face/biometric libs, `0` active disk writes, `0` new Stage 11 `data/` media files | Legacy `2026-12-02` media files exist in `data/media/`; no external GDPR/DPDP audit | **SUPPORTED** (as architectural/runtime control) |
+| 9 | **Multi-venue RBAC** | `backend/app/rbac.py`, `routes_*.py` | `tests/backend/` (`113 passed`), Stage 3.3 isolation tests | Automated test suite | `113 passed, 0 failed` (isolation & RBAC enforced) | Software engineering feature; not an empirical research hypothesis | **IMPLEMENTED BUT NOT RESEARCH-VALIDATED** |
+| 10 | **Incident and responder coordination** | `backend/app/routes_incidents.py`, `routes_responders.py`, `ResponderPwaApp.tsx` | `tests/backend/` + Vitest (`5 passed`) | Automated test suite | End-to-end lifecycle & PWA tested functionally | Operational workflow feature; no field response-time trial | **IMPLEMENTED BUT NOT RESEARCH-VALIDATED** |
+| 11 | **Predictive congestion forecasting** | `vision/predictive_ai.py` | Stage 8–9 predictive evaluation (`112` steps vs baselines) | `112` time steps | Underperformed `Persistence` and `10-Step Linear Trend` baselines at 1/3/5 min | Heuristic forecaster fails to beat trivial baselines | **UNSUPPORTED** |
+
+---
+
+### Replacement Statement for Unsupported Claim (#11)
+- **Do NOT claim:** *"CrowdGuard AI provides accurate short-horizon predictive congestion forecasting."*
+- **Scientifically defensible replacement:** *"A lightweight heuristic trend forecaster is implemented for exploratory UI display, but empirical evaluation showed it does not outperform persistence or linear-trend baselines and is excluded from defended research contributions."*

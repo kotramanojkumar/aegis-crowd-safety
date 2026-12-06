@@ -30,11 +30,12 @@ interface GroupDashboardData {
 
 interface Props {
   token: string;
+  activeVenueId?: string;
   selectedGroupId: string | null;
   onSelectGroup: (id: string | null) => void;
 }
 
-export function GroupsPanel({ token, selectedGroupId, onSelectGroup }: Props) {
+export function GroupsPanel({ token, activeVenueId = "", selectedGroupId, onSelectGroup }: Props) {
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [allCameras, setAllCameras] = useState<CameraItem[]>([]);
   const [dashboard, setDashboard] = useState<GroupDashboardData | null>(null);
@@ -49,9 +50,10 @@ export function GroupsPanel({ token, selectedGroupId, onSelectGroup }: Props) {
   const authHeaders = { Authorization: `Bearer ${token}` };
 
   async function refreshOverview() {
+    const vq = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
     const [oRes, cRes] = await Promise.all([
-      fetch("/api/v1/venue/overview", { headers: authHeaders }),
-      fetch("/api/v1/cameras", { headers: authHeaders }),
+      fetch(`/api/v1/venue/overview${vq}`, { headers: authHeaders }),
+      fetch(`/api/v1/cameras${vq}`, { headers: authHeaders }),
     ]);
     if (oRes.ok) {
       const o = await oRes.json();
@@ -72,6 +74,7 @@ export function GroupsPanel({ token, selectedGroupId, onSelectGroup }: Props) {
     refreshOverview();
     if (selectedGroupId) refreshDashboard(selectedGroupId);
     const t = setInterval(() => {
+      if (document.hidden) return;
       refreshOverview();
       if (selectedGroupId) refreshDashboard(selectedGroupId);
     }, 3000);

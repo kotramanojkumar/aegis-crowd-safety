@@ -1,0 +1,12 @@
+\begin{table}[htbp]
+\centering
+\caption{YOLOv8n PyTorch Person Detection and Counting on COCO128 (\texttt{conf=0.25}, \texttt{IoU=0.50}, $N=126$ strictly paired images, $254$ GT person boxes).}
+\label{tab:coco128}
+\begin{tabular}{lccccccc}
+\toprule
+Backend & Precision & Recall & F1 & AP50 & mAP50--95 & Counting MAE & Inf FPS \\
+\midrule
+PyTorch (\texttt{person-detector.pt}) & 0.8019 & 0.6535 & 0.7202 & 0.6360 & 0.4772 & 0.5952 & 13.15 \\
+\bottomrule
+\end{tabular}
+\end{table}

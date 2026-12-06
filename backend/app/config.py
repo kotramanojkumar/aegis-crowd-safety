@@ -23,7 +23,7 @@ def detect_lan_ip() -> str:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CS_", env_file=".env", extra="ignore")
 
-    app_name: str = "CrowdSafety"
+    app_name: str = "AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System"
     environment: str = "development"
     database_url: str = f"sqlite:///{(Path(__file__).resolve().parents[2] / 'data' / 'crowdsafety.sqlite3').as_posix()}"
     redis_url: str = "redis://localhost:6379/0"

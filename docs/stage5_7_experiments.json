@@ -1,0 +1,109 @@
+{
+  "generated_at": "2026-12-06T04:29:09.663082+00:00",
+  "note": "RQ3, RQ4, RQ5 use controlled synthetic/deterministic scenarios; RQ1/RQ2 use real sample video (samples/demo_crowd.mp4).",
+  "rq3_flow_vs_occupancy": [
+    {
+      "method": "Occupancy-Only Threshold (>=75% cap)",
+      "scenario": "sub_capacity_counterflow_synthetic",
+      "frames": 10,
+      "detections": 0
+    },
+    {
+      "method": "CrowdGuard Flow Intelligence (Counterflow)",
+      "scenario": "sub_capacity_counterflow_synthetic",
+      "frames": 10,
+      "detections": 5
+    }
+  ],
+  "rq4_atzri_ablation": [
+    {
+      "configuration": "Full ATZRI (7+Env)",
+      "final_score": 93.6,
+      "risk_level": "CRITICAL",
+      "camera_score": 81.9,
+      "env_contribution": 14.4
+    },
+    {
+      "configuration": "No Density (wD=0)",
+      "final_score": 90.1,
+      "risk_level": "CRITICAL",
+      "camera_score": 79.1,
+      "env_contribution": 14.4
+    },
+    {
+      "configuration": "No Occupancy (wO=0)",
+      "final_score": 93.4,
+      "risk_level": "CRITICAL",
+      "camera_score": 82.3,
+      "env_contribution": 14.4
+    },
+    {
+      "configuration": "No Motion (wM=0)",
+      "final_score": 94.4,
+      "risk_level": "CRITICAL",
+      "camera_score": 83.1,
+      "env_contribution": 14.4
+    },
+    {
+      "configuration": "No Flow (wF=0)",
+      "final_score": 93.5,
+      "risk_level": "CRITICAL",
+      "camera_score": 82.2,
+      "env_contribution": 14.4
+    },
+    {
+      "configuration": "No Environment (env=missing)",
+      "final_score": 79.2,
+      "risk_level": "CRITICAL",
+      "camera_score": 81.9,
+      "env_contribution": 0.0
+    },
+    {
+      "configuration": "Occupancy-Only Baseline",
+      "final_score": 80.0,
+      "risk_level": "CRITICAL",
+      "camera_score": 80.0,
+      "env_contribution": 0.0
+    }
+  ],
+  "rq5_alert_prioritization": [
+    {
+      "alert_type": "intrusion",
+      "severity": "critical",
+      "zone_type": "restricted",
+      "priority_score": 100,
+      "priority_band": "P1",
+      "reasons": [
+        "severity=critical (+40)",
+        "ATZRI=82.0 CRITICAL (+25)",
+        "zone_type=restricted (+15)",
+        "status=escalated (+10)",
+        "unacked_duration=240s (+5)",
+        "zero_available_responders (+5)"
+      ]
+    },
+    {
+      "alert_type": "dwell",
+      "severity": "warning",
+      "zone_type": "entry_exit",
+      "priority_score": 42,
+      "priority_band": "P3",
+      "reasons": [
+        "severity=warning (+22)",
+        "ATZRI=55.0 HIGH (+15)",
+        "zero_available_responders (+5)"
+      ]
+    },
+    {
+      "alert_type": "overcrowding",
+      "severity": "info",
+      "zone_type": "normal",
+      "priority_score": 15,
+      "priority_band": "P4",
+      "reasons": [
+        "severity=info (+10)",
+        "zero_available_responders (+5)"
+      ]
+    }
+  ]
+}

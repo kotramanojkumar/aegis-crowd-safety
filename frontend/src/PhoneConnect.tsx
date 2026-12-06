@@ -17,6 +17,9 @@ export function PhoneConnect() {
   const sessionRef = useRef<{ cameraId: string; ingestToken: string } | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const timerRef = useRef<number | null>(null);
+  const countdownRef = useRef<number | null>(null);
+  const watchIdRef = useRef<number | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
 
   const isSecureContext = window.isSecureContext && Boolean(navigator.mediaDevices?.getUserMedia);
 
@@ -55,7 +58,8 @@ export function PhoneConnect() {
     ws.onclose = () => {
       if (sessionRef.current) {
         setStatusText("WebSocket reconnecting...");
-        setTimeout(() => {
+        reconnectTimerRef.current = window.setTimeout(() => {
+          reconnectTimerRef.current = null;
           if (sessionRef.current) {
             openIngestWebSocket(sessionRef.current.cameraId, sessionRef.current.ingestToken);
           }
@@ -74,7 +78,7 @@ export function PhoneConnect() {
       setStatusText("Missing pairing token in URL.");
       return;
     }
-    setStatusText("Pairing with CrowdSafety...");
+    setStatusText("Pairing with Crowd Monitoring System...");
     try {
       const res = await fetch("/api/v1/mobile/connect", {
         method: "POST",
@@ -111,7 +115,7 @@ export function PhoneConnect() {
       }
 
       if (navigator.geolocation) {
-        navigator.geolocation.watchPosition(
+        watchIdRef.current = navigator.geolocation.watchPosition(
           (pos) => {
             const lat = Number(pos.coords.latitude.toFixed(5));
             const lng = Number(pos.coords.longitude.toFixed(5));
@@ -139,7 +143,7 @@ export function PhoneConnect() {
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d");
 
-      timerRef.current = window.setInterval(() => {
+      countdownRef.current = window.setInterval(() => {
         setRemainingSec((s) => {
           if (s <= 1) {
             stopStreaming();
@@ -147,6 +151,9 @@ export function PhoneConnect() {
           }
           return s - 1;
         });
+      }, 1000);
+
+      timerRef.current = window.setInterval(() => {
         const v = videoRef.current;
         const ws = wsRef.current;
         if (!v || !ctx || !ws || ws.readyState !== WebSocket.OPEN || v.videoWidth === 0) return;
@@ -174,6 +181,18 @@ export function PhoneConnect() {
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
+    }
+    if (countdownRef.current) {
+      clearInterval(countdownRef.current);
+      countdownRef.current = null;
+    }
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
     }
     if (wsRef.current) {
       wsRef.current.close();
@@ -212,7 +231,7 @@ export function PhoneConnect() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Smartphone className="w-5 h-5 text-emerald-400" />
-            <h1 className="font-semibold text-base">CrowdSafety Phone Camera</h1>
+            <h1 className="font-semibold text-base">Mobile Camera Node</h1>
           </div>
           {batteryPct !== null && (
             <span className="inline-flex items-center gap-1 text-xs text-slate-400">

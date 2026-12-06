@@ -1,0 +1,255 @@
+{
+  "stage11_2_recomputed": {
+    "A": {
+      "step_level": {
+        "tp": 122,
+        "fp": 22,
+        "tn": 236,
+        "fn": 20,
+        "sensitivity": 0.8592,
+        "specificity": 0.9147,
+        "precision": 0.8472,
+        "f1": 0.8531,
+        "false_high_rate": 0.0853,
+        "mean_delay_steps": 0.0
+      },
+      "scenario_level_n10": {
+        "scen_tp": 5,
+        "scen_fn": 1,
+        "scen_fp": 2,
+        "scen_tn": 2,
+        "scen_recall": 0.8333,
+        "scen_specificity": 0.5
+      }
+    },
+    "B": {
+      "step_level": {
+        "tp": 122,
+        "fp": 22,
+        "tn": 236,
+        "fn": 20,
+        "sensitivity": 0.8592,
+        "specificity": 0.9147,
+        "precision": 0.8472,
+        "f1": 0.8531,
+        "false_high_rate": 0.0853,
+        "mean_delay_steps": 0.0
+      },
+      "scenario_level_n10": {
+        "scen_tp": 5,
+        "scen_fn": 1,
+        "scen_fp": 2,
+        "scen_tn": 2,
+        "scen_recall": 0.8333,
+        "scen_specificity": 0.5
+      }
+    },
+    "C": {
+      "step_level": {
+        "tp": 122,
+        "fp": 2,
+        "tn": 256,
+        "fn": 20,
+        "sensitivity": 0.8592,
+        "specificity": 0.9922,
+        "precision": 0.9839,
+        "f1": 0.9173,
+        "false_high_rate": 0.0078,
+        "mean_delay_steps": 0.0
+      },
+      "scenario_level_n10": {
+        "scen_tp": 5,
+        "scen_fn": 1,
+        "scen_fp": 1,
+        "scen_tn": 3,
+        "scen_recall": 0.8333,
+        "scen_specificity": 0.75
+      }
+    },
+    "D": {
+      "step_level": {
+        "tp": 92,
+        "fp": 0,
+        "tn": 258,
+        "fn": 50,
+        "sensitivity": 0.6479,
+        "specificity": 1.0,
+        "precision": 1.0,
+        "f1": 0.7863,
+        "false_high_rate": 0.0,
+        "mean_delay_steps": 1.5
+      },
+      "scenario_level_n10": {
+        "scen_tp": 4,
+        "scen_fn": 2,
+        "scen_fp": 0,
+        "scen_tn": 4,
+        "scen_recall": 0.6667,
+        "scen_specificity": 1.0
+      }
+    },
+    "E": {
+      "step_level": {
+        "tp": 81,
+        "fp": 1,
+        "tn": 257,
+        "fn": 61,
+        "sensitivity": 0.5704,
+        "specificity": 0.9961,
+        "precision": 0.9878,
+        "f1": 0.7232,
+        "false_high_rate": 0.0039,
+        "mean_delay_steps": 7.4
+      },
+      "scenario_level_n10": {
+        "scen_tp": 5,
+        "scen_fn": 1,
+        "scen_fp": 0,
+        "scen_tn": 4,
+        "scen_recall": 0.8333,
+        "scen_specificity": 1.0
+      }
+    },
+    "F": {
+      "step_level": {
+        "tp": 98,
+        "fp": 32,
+        "tn": 226,
+        "fn": 44,
+        "sensitivity": 0.6901,
+        "specificity": 0.876,
+        "precision": 0.7538,
+        "f1": 0.7206,
+        "false_high_rate": 0.124,
+        "mean_delay_steps": 7.33
+      },
+      "scenario_level_n10": {
+        "scen_tp": 6,
+        "scen_fn": 0,
+        "scen_fp": 1,
+        "scen_tn": 3,
+        "scen_recall": 1.0,
+        "scen_specificity": 0.75
+      }
+    },
+    "G": {
+      "step_level": {
+        "tp": 98,
+        "fp": 1,
+        "tn": 257,
+        "fn": 44,
+        "sensitivity": 0.6901,
+        "specificity": 0.9961,
+        "precision": 0.9899,
+        "f1": 0.8133,
+        "false_high_rate": 0.0039,
+        "mean_delay_steps": 7.33
+      },
+      "scenario_level_n10": {
+        "scen_tp": 6,
+        "scen_fn": 0,
+        "scen_fp": 0,
+        "scen_tn": 4,
+        "scen_recall": 1.0,
+        "scen_specificity": 1.0
+      }
+    }
+  },
+  "stage11_4_recomputed": {
+    "pytorch_n1": {
+      "n_trials": 5,
+      "agg_fps_mean": 15.967,
+      "agg_fps_sd": 1.758,
+      "agg_fps_median": 15.529,
+      "agg_fps_ci95_t": [
+        13.784,
+        18.15
+      ],
+      "per_cam_fps_mean": 15.967,
+      "p50_ms_mean": 61.11,
+      "p95_ms_mean": 78.51,
+      "p99_ms_mean": 102.36,
+      "peak_rss_mb_max": 539.48,
+      "timeouts": 0,
+      "drops": 0,
+      "starved": 0
+    },
+    "pytorch_n2": {
+      "n_trials": 5,
+      "agg_fps_mean": 21.404,
+      "agg_fps_sd": 2.354,
+      "agg_fps_median": 20.693,
+      "agg_fps_ci95_t": [
+        18.481,
+        24.327
+      ],
+      "per_cam_fps_mean": 10.702,
+      "p50_ms_mean": 92.73,
+      "p95_ms_mean": 107.09,
+      "p99_ms_mean": 119.53,
+      "peak_rss_mb_max": 735.18,
+      "timeouts": 0,
+      "drops": 0,
+      "starved": 0
+    },
+    "pytorch_n4": {
+      "n_trials": 5,
+      "agg_fps_mean": 30.4,
+      "agg_fps_sd": 3.267,
+      "agg_fps_median": 31.011,
+      "agg_fps_ci95_t": [
+        26.344,
+        34.457
+      ],
+      "per_cam_fps_mean": 7.6,
+      "p50_ms_mean": 129.96,
+      "p95_ms_mean": 153.15,
+      "p99_ms_mean": 186.92,
+      "peak_rss_mb_max": 941.64,
+      "timeouts": 0,
+      "drops": 0,
+      "starved": 0
+    },
+    "pytorch_n6": {
+      "n_trials": 5,
+      "agg_fps_mean": 30.718,
+      "agg_fps_sd": 2.384,
+      "agg_fps_median": 30.994,
+      "agg_fps_ci95_t": [
+        27.757,
+        33.678
+      ],
+      "per_cam_fps_mean": 5.12,
+      "p50_ms_mean": 127.92,
+      "p95_ms_mean": 155.7,
+      "p99_ms_mean": 172.93,
+      "peak_rss_mb_max": 1108.86,
+      "timeouts": 0,
+      "drops": 0,
+      "starved": 0
+    },
+    "onnx_n1": {
+      "n_trials": 5,
+      "agg_fps_mean": 5.164,
+      "agg_fps_sd": 0.249,
+      "agg_fps_median": 5.209,
+      "agg_fps_ci95_t": [
+        4.855,
+        5.474
+      ],
+      "per_cam_fps_mean": 5.164,
+      "p50_ms_mean": 184.45,
+      "p95_ms_mean": 224.73,
+      "p99_ms_mean": 240.33,
+      "peak_rss_mb_max": 1051.54,
+      "timeouts": 0,
+      "drops": 0,
+      "starved": 0
+    },
+    "welch_pytorch_n1_vs_onnx_n1": {
+      "speedup_ratio": 3.09,
+      "t_stat": 13.605,
+      "df_welch": 4.16
+    }
+  }
+}

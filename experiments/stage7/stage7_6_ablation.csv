@@ -1,0 +1,13 @@
+configuration,scenario,final_score,level,camera_score,env_contribution,reasons_count
+A_Occupancy_Only,multi_hazard_restricted,80.0,CRITICAL,80.0,0.0,7
+A_Occupancy_Only,subcap_counterflow,40.0,MODERATE,40.0,0.0,4
+B_Occ_Plus_Density,multi_hazard_restricted,86.7,CRITICAL,86.7,0.0,7
+B_Occ_Plus_Density,subcap_counterflow,40.0,MODERATE,40.0,0.0,4
+C_Occ_Plus_Motion_Flow,multi_hazard_restricted,78.5,CRITICAL,78.5,0.0,7
+C_Occ_Plus_Motion_Flow,subcap_counterflow,67.0,HIGH,67.0,0.0,4
+D_Vision7_No_Env,multi_hazard_restricted,79.2,CRITICAL,81.9,0.0,7
+D_Vision7_No_Env,subcap_counterflow,38.0,MODERATE,38.0,0.0,3
+E_Vision7_Stale_Env,multi_hazard_restricted,86.4,CRITICAL,81.9,7.2,7
+E_Vision7_Stale_Env,subcap_counterflow,52.7,HIGH,48.0,7.2,4
+F_Complete_ATZRI,multi_hazard_restricted,93.6,CRITICAL,81.9,14.4,7
+F_Complete_ATZRI,subcap_counterflow,59.9,HIGH,48.0,14.4,4

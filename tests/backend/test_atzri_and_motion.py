@@ -110,7 +110,8 @@ def test_alert_episode_grouping(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         rows = db.query(Alert).all()
         assert len(rows) == 1  # Grouped into a single episode
         assert rows[0].measured_value == 3.0
-        assert rows[0].snapshot_key == "snap2.jpg"
+        assert rows[0].snapshot_key == ""
+        assert rows[0].clip_key == ""
     finally:
         db.close()
         test_engine.dispose()

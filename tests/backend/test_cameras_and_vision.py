@@ -121,4 +121,4 @@ def test_video_upload_validation(authed_client):
         headers=headers,
         files={"file": ("evil.exe", b"MZ...", "application/octet-stream")},
     )
-    assert bad_res.status_code == 400
+    assert bad_res.status_code == 410

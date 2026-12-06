@@ -1,6 +1,6 @@
-# CrowdSafety
+# AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System
 
-AI-powered, real-time crowd monitoring and emergency response platform (web-only).
+Web-only AI crowd monitoring, ATZRI multi-signal risk assessment, and emergency response management platform.
 
 ## How Live Monitoring Works (Plain Language)
 

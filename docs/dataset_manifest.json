@@ -1,0 +1,46 @@
+{
+  "manifest_version": "1.0",
+  "note": "Datasets are NOT bundled in the repository due to size/licensing. Download separately for offline research runs.",
+  "datasets": [
+    {
+      "name": "ShanghaiTech (Part A & Part B)",
+      "task": "Dense & sparse crowd counting / density maps",
+      "license": "Academic / Research use",
+      "ground_truth_format": "MAT point annotations (location of head centers)",
+      "local_status": "not_downloaded",
+      "recommended_local_path": "data/datasets/ShanghaiTech"
+    },
+    {
+      "name": "UCF-QNRF",
+      "task": "High-density crowd counting (1,535 images)",
+      "license": "Academic / Non-commercial research",
+      "ground_truth_format": "MAT head-center point annotations",
+      "local_status": "not_downloaded",
+      "recommended_local_path": "data/datasets/UCF-QNRF"
+    },
+    {
+      "name": "JHU-CROWD++",
+      "task": "Unconstrained crowd counting with weather/illumination labels",
+      "license": "Research-only (registration required)",
+      "ground_truth_format": "TXT head-center points + bounding boxes + blur/weather tags",
+      "local_status": "not_downloaded",
+      "recommended_local_path": "data/datasets/JHU-CROWD++"
+    },
+    {
+      "name": "MOT17 / MOT20",
+      "task": "Multi-object pedestrian tracking (IDF1, HOTA, ID switches, fragmentation)",
+      "license": "CC BY-NC-SA 3.0",
+      "ground_truth_format": "MOTChallenge gt.txt (frame, id, bb_left, bb_top, bb_width, bb_height, conf, class, vis)",
+      "local_status": "not_downloaded",
+      "recommended_local_path": "data/datasets/MOT20"
+    },
+    {
+      "name": "Local Sample Videos (samples/demo_crowd.mp4, samples/crossing_test.mp4)",
+      "task": "Reproducible CPU inference, tracker stability, and regression evaluation",
+      "license": "Repository bundled sample media",
+      "ground_truth_format": "Unannotated video; used for cross-backend equivalence, latency, and track-continuity metrics",
+      "local_status": "available",
+      "recommended_local_path": "samples/"
+    }
+  ]
+}

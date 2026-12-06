@@ -1,0 +1,77 @@
+{
+  "normalized_weights": {
+    "wD": 0.19999999999999996,
+    "wO": 0.17999999999999997,
+    "wM": 0.14999999999999997,
+    "wF": 0.11999999999999997,
+    "wZ": 0.17999999999999997,
+    "wE": 0.06999999999999999,
+    "wP": 0.09999999999999998,
+    "sum_primary": 1.0,
+    "env_weight": 0.15
+  },
+  "all_zero": {
+    "score": 0.0,
+    "level": "LOW",
+    "camera_score": 0.0,
+    "env_contribution": 0.0
+  },
+  "all_max_restricted_step0": {
+    "score": 98.0,
+    "level": "CRITICAL",
+    "camera_score": 83.0,
+    "env_contribution": 15.0
+  },
+  "normal_zone_max_ceiling_calm_env": {
+    "score": 74.9,
+    "level": "HIGH",
+    "camera_score": 75.0,
+    "P": 1.0
+  },
+  "one_factor_max_motion": {
+    "score": 15.0,
+    "level": "LOW",
+    "camera_score": 15.0
+  },
+  "env_modes": {
+    "missing": {
+      "score": 32.5,
+      "env_contribution": 0.0,
+      "env_status": "missing",
+      "reasons": [
+        "Unusual movement magnitude/acceleration",
+        "Crowd flow becoming inconsistent/opposing",
+        "Environmental telemetry missing (not treated as zero risk)"
+      ]
+    },
+    "fresh_severe": {
+      "score": 47.5,
+      "env_contribution": 15.0,
+      "env_status": "fresh"
+    },
+    "stale_severe": {
+      "score": 40.0,
+      "env_contribution": 7.5,
+      "env_status": "stale"
+    }
+  },
+  "negative_inputs": {
+    "score": -3.9,
+    "camera_score": -3.9,
+    "components": {
+      "D": -0.571,
+      "O": -0.25,
+      "M": 0.0,
+      "F": 1.0,
+      "Z": 0.0,
+      "E": 0.0,
+      "P": 0.0,
+      "Env": 0.0
+    }
+  },
+  "sensor_disconnect_reliability_0": {
+    "before": 80.3,
+    "after_1_step_zero_rel": 76.2
+  },
+  "reproducible_identical": true
+}

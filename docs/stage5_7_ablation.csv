@@ -1,0 +1,8 @@
+configuration,final_score,risk_level,camera_score,env_contribution
+Full ATZRI (7+Env),93.6,CRITICAL,81.9,14.4
+No Density (wD=0),90.1,CRITICAL,79.1,14.4
+No Occupancy (wO=0),93.4,CRITICAL,82.3,14.4
+No Motion (wM=0),94.4,CRITICAL,83.1,14.4
+No Flow (wF=0),93.5,CRITICAL,82.2,14.4
+No Environment (env=missing),79.2,CRITICAL,81.9,0.0
+Occupancy-Only Baseline,80.0,CRITICAL,80.0,0.0

@@ -70,13 +70,15 @@ def test_rule_engine_intrusion_dwell_cooldown_and_ring_buffer(tmp_path: Path):
     assert len(v2) == 1
     assert v2[0].alert_type == "dwell"
 
-    # Ring buffer snapshot + clip generation
+    # Ring buffer stays bounded in memory and never writes snapshots or clips to disk
     ring = FrameRingBuffer(maxlen=10)
     for _ in range(5):
         ring.push(np.zeros((120, 160, 3), dtype=np.uint8))
     snap_key, clip_key = ring.snapshot_and_clip(tmp_path / "media", fps=5.0)
-    assert (tmp_path / "media" / snap_key).is_file()
-    assert (tmp_path / "media" / clip_key).is_file()
+    assert snap_key == ""
+    assert clip_key == ""
+    assert not (tmp_path / "media" / "snapshots").exists()
+    assert not (tmp_path / "media" / "clips").exists()
 
 
 def test_alert_workflow_convert_and_escalation(authed_client):

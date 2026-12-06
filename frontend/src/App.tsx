@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import {
   LogOut,
   Lock,
@@ -23,25 +23,27 @@ import {
   Activity,
   BookOpen,
 } from "lucide-react";
-import { AccountPanel } from "./AccountPanel";
-import { SystemHealthPanel } from "./SystemHealthPanel";
-import { CameraWall } from "./CameraWall";
-import { ZonesPanel, type LiveTelemetry } from "./ZonesPanel";
-import { AlertsPanel } from "./AlertsPanel";
-import { PhoneConnect } from "./PhoneConnect";
-import { ResponderPage } from "./ResponderPage";
-import { ResponderPwaApp } from "./ResponderPwaApp";
-import { AnalyticsPanel } from "./AnalyticsPanel";
-import { DebugPage } from "./DebugPage";
-import { ATZRIPanel } from "./ATZRIPanel";
-import { OverviewPanel } from "./OverviewPanel";
-import { GroupsPanel } from "./GroupsPanel";
-import { IncidentsPanel } from "./IncidentsPanel";
-import { OrgsVenuesPanel } from "./OrgsVenuesPanel";
-import { PlaybooksPanel } from "./PlaybooksPanel";
-import { RespondersPanel } from "./RespondersPanel";
+import type { LiveTelemetry } from "./ZonesPanel";
 import { MagnificationDock, type DockItemData } from "./components/MagnificationDock";
 import { LandingPage } from "./LandingPage";
+
+const AccountPanel = lazy(() => import("./AccountPanel").then((m) => ({ default: m.AccountPanel })));
+const SystemHealthPanel = lazy(() => import("./SystemHealthPanel").then((m) => ({ default: m.SystemHealthPanel })));
+const CameraWall = lazy(() => import("./CameraWall").then((m) => ({ default: m.CameraWall })));
+const ZonesPanel = lazy(() => import("./ZonesPanel").then((m) => ({ default: m.ZonesPanel })));
+const AlertsPanel = lazy(() => import("./AlertsPanel").then((m) => ({ default: m.AlertsPanel })));
+const PhoneConnect = lazy(() => import("./PhoneConnect").then((m) => ({ default: m.PhoneConnect })));
+const ResponderPage = lazy(() => import("./ResponderPage").then((m) => ({ default: m.ResponderPage })));
+const ResponderPwaApp = lazy(() => import("./ResponderPwaApp").then((m) => ({ default: m.ResponderPwaApp })));
+const AnalyticsPanel = lazy(() => import("./AnalyticsPanel").then((m) => ({ default: m.AnalyticsPanel })));
+const DebugPage = lazy(() => import("./DebugPage").then((m) => ({ default: m.DebugPage })));
+const ATZRIPanel = lazy(() => import("./ATZRIPanel").then((m) => ({ default: m.ATZRIPanel })));
+const OverviewPanel = lazy(() => import("./OverviewPanel").then((m) => ({ default: m.OverviewPanel })));
+const GroupsPanel = lazy(() => import("./GroupsPanel").then((m) => ({ default: m.GroupsPanel })));
+const IncidentsPanel = lazy(() => import("./IncidentsPanel").then((m) => ({ default: m.IncidentsPanel })));
+const OrgsVenuesPanel = lazy(() => import("./OrgsVenuesPanel").then((m) => ({ default: m.OrgsVenuesPanel })));
+const PlaybooksPanel = lazy(() => import("./PlaybooksPanel").then((m) => ({ default: m.PlaybooksPanel })));
+const RespondersPanel = lazy(() => import("./RespondersPanel").then((m) => ({ default: m.RespondersPanel })));
 
 interface AuthStatus {
   initialized: boolean;
@@ -79,18 +81,27 @@ type NavTab =
   | "health";
 
 export default function App() {
-  if (window.location.pathname === "/debug") {
-    return <DebugPage />;
-  }
   if (window.location.pathname === "/connect") {
-    return <PhoneConnect />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#0f212d] text-slate-300 p-6 text-sm">Loading mobile pairing…</div>}>
+        <PhoneConnect />
+      </Suspense>
+    );
   }
   if (window.location.pathname === "/responder") {
-    return <ResponderPwaApp />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#0f212d] text-slate-300 p-6 text-sm">Loading Responder PWA…</div>}>
+        <ResponderPwaApp />
+      </Suspense>
+    );
   }
   if (window.location.pathname.startsWith("/respond/")) {
     const respToken = window.location.pathname.replace("/respond/", "");
-    return <ResponderPage token={respToken} />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#0f212d] text-slate-300 p-6 text-sm">Loading incident dispatch…</div>}>
+        <ResponderPage token={respToken} />
+      </Suspense>
+    );
   }
 
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
@@ -103,6 +114,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthData | null>(null);
   const [live, setLive] = useState<LiveTelemetry | null>(null);
+  const [wsStatus, setWsStatus] = useState<"connecting" | "live" | "offline">("connecting");
+  const [lastLiveAt, setLastLiveAt] = useState<string | null>(null);
 
   const initialTab = (new URLSearchParams(window.location.search).get("tab") || "overview") as NavTab;
   const [tab, setTab] = useState<NavTab>(initialTab);
@@ -115,7 +128,9 @@ export default function App() {
   );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(() =>
+    typeof window !== "undefined" ? window.location.pathname === "/debug" : false
+  );
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -153,7 +168,7 @@ export default function App() {
     fetch("/api/v1/auth/status")
       .then((r) => r.json())
       .then((data: AuthStatus) => setAuthStatus(data))
-      .catch(() => setError("Unable to reach CrowdGuard backend"));
+      .catch(() => setError("Unable to reach backend service"));
     fetch("/healthz")
       .then((r) => (r.ok ? r.json() : null))
       .then((data: PublicHealth | null) => {
@@ -162,9 +177,27 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  async function refreshLiveTelemetry() {
+    if (!token) return;
+    const qs = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
+    try {
+      const r = await fetch(`/api/v1/analytics/live${qs}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (r.ok) {
+        setLive(await r.json());
+        setLastLiveAt(new Date().toISOString());
+      }
+    } catch {
+      // ignore transient refresh failure
+    }
+  }
+
   useEffect(() => {
     if (!token) return;
     const headers = { Authorization: `Bearer ${token}` };
+    const qs = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
+    setWsStatus("connecting");
     Promise.all([
       fetch("/api/v1/health", { headers }).then((r) => {
         if (r.status === 401) {
@@ -174,26 +207,62 @@ export default function App() {
         }
         return r.ok ? r.json() : null;
       }),
-      fetch("/api/v1/analytics/live", { headers }).then((r) => (r.ok ? r.json() : null)),
+      fetch(`/api/v1/analytics/live${qs}`, { headers }).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/v1/venues", { headers }).then((r) => (r.ok ? r.json() : null)),
     ]).then(([h, l, v]) => {
       if (h) setHealth(h);
-      if (l) setLive(l);
+      if (l) {
+        setLive(l);
+        setLastLiveAt(new Date().toISOString());
+      }
       if (v && v.items) setVenuesList(v.items);
     });
 
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let attempt = 0;
+    let cancelled = false;
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${window.location.host}/ws/live?token=${encodeURIComponent(token)}`);
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (msg.type === "telemetry.update" && msg.payload) setLive(msg.payload);
-      } catch {
-        // ignore malformed frames
-      }
+    const wsUrl = `${proto}://${window.location.host}/ws/live?token=${encodeURIComponent(token)}${activeVenueId ? `&venue_id=${encodeURIComponent(activeVenueId)}` : ""}`;
+
+    const connectWs = () => {
+      if (cancelled) return;
+      setWsStatus(attempt > 0 ? "connecting" : "connecting");
+      ws = new WebSocket(wsUrl);
+      ws.onopen = () => {
+        attempt = 0;
+        setWsStatus("live");
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "telemetry.update" && msg.payload) {
+            setLive(msg.payload);
+            setLastLiveAt(new Date().toISOString());
+            setWsStatus("live");
+          }
+        } catch {
+          // ignore malformed frames
+        }
+      };
+      ws.onerror = () => setWsStatus("offline");
+      ws.onclose = () => {
+        setWsStatus("offline");
+        if (!cancelled) {
+          const delayMs = Math.min(15000, 1000 * Math.pow(2, Math.min(attempt, 4)));
+          attempt += 1;
+          reconnectTimer = window.setTimeout(connectWs, delayMs);
+        }
+      };
     };
-    return () => ws.close();
-  }, [token]);
+
+    connectWs();
+    return () => {
+      cancelled = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (ws) ws.close();
+    };
+  }, [token, activeVenueId]);
 
   async function handleSetup(e: React.FormEvent) {
     e.preventDefault();
@@ -287,7 +356,7 @@ export default function App() {
             <span>{error}</span>
           </div>
         ) : (
-          <span>Connecting to CrowdGuard AI...</span>
+          <span>Connecting to AI-Powered Crowd Monitoring System...</span>
         )}
       </div>
     );
@@ -332,7 +401,7 @@ export default function App() {
             <div className="bg-[#FEFDFB] rounded-[24px] border border-[#D1CDC7] w-full max-w-md p-6 sm:p-8 text-left">
               <div className="flex items-center justify-between gap-3 mb-2">
                 <div className="flex items-center gap-2.5">
-                  <img src="/images/crowdguard-emblem.jpg" alt="CrowdGuard AI" className="w-8 h-8 rounded-lg object-cover" />
+                  <img src="/images/system-emblem.svg" alt="AI-Powered Crowd Monitoring System" className="w-8 h-8 rounded-lg object-cover" />
                   <h2 className="text-2xl font-semibold text-[#000000] tracking-tight">
                     {isSetup ? "Initialize Control Room" : authMode === "register" ? "Create Account" : "Sign In"}
                   </h2>
@@ -350,7 +419,7 @@ export default function App() {
                 {isSetup
                   ? "Create your administrator account."
                   : authMode === "register"
-                  ? "Create your own CrowdGuard AI account to use the service."
+                  ? "Create your account to access the crowd monitoring and emergency response platform."
                   : "Sign in to access live cameras and ATZRI telemetry."}
               </p>
 
@@ -466,7 +535,7 @@ export default function App() {
                     </label>
                     {showTerms && (
                       <div className="rounded-[12px] border border-[#E5E2DC] bg-[#F8F7F4] p-3 text-[11px] leading-relaxed text-[#55534E]">
-                        CrowdGuard AI processes crowd density and zone telemetry anonymously without facial
+                        This platform processes crowd density and zone telemetry anonymously without facial
                         recognition. By creating an account, you confirm authorized operator use of connected
                         camera feeds and alert workflows in compliance with local privacy regulations.
                       </div>
@@ -478,7 +547,7 @@ export default function App() {
                   className="w-full h-[44px] flex items-center justify-center gap-2 rounded-[12px] bg-[#CBD810] hover:bg-[#EEF773] px-4 text-sm font-semibold text-[#000000] transition-colors"
                 >
                   <Lock className="w-4 h-4" />
-                  {isSetup ? "Initialize CrowdGuard AI" : authMode === "register" ? "Create Account" : "Sign In"}
+                  {isSetup ? "Initialize System" : authMode === "register" ? "Create Account" : "Sign In"}
                 </button>
               </form>
 
@@ -548,6 +617,14 @@ export default function App() {
     badge: item.badge,
   }));
 
+  if (window.location.pathname === "/debug") {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#0f212d] text-slate-300 p-6 text-sm">Loading diagnostics…</div>}>
+        <DebugPage token={token} />
+      </Suspense>
+    );
+  }
+
   return (
     <div className={darkMode ? "relative min-h-screen cs-bg-dark flex overflow-x-hidden" : "relative min-h-screen cs-bg-light flex overflow-x-hidden"}>
       <div
@@ -555,7 +632,7 @@ export default function App() {
         className={`pointer-events-none fixed inset-0 bg-center bg-no-repeat bg-contain ${
           darkMode ? "opacity-[0.09]" : "opacity-[0.05]"
         }`}
-        style={{ backgroundImage: "url('/images/crowdguard-emblem.jpg')" }}
+        style={{ backgroundImage: "url('/images/system-emblem.svg')" }}
       />
       {darkMode && <div className="pointer-events-none fixed inset-0 cs-grid-mask" />}
       {/* Collapsible Left Sidebar */}
@@ -568,12 +645,14 @@ export default function App() {
         <div>
           <div className={`h-16 px-3.5 flex items-center gap-3 border-b ${darkMode ? "border-white/[0.08]" : "border-slate-200"}`}>
             <div className="p-1 rounded-xl bg-[#3b82f6]/15 border border-[#3b82f6]/30 shrink-0">
-              <img src="/images/crowdguard-emblem.jpg" alt="CrowdGuard AI" className="w-8 h-8 rounded-lg object-cover shrink-0" />
+              <img src="/images/system-emblem.svg" alt="AI-Powered Crowd Monitoring System" className="w-8 h-8 rounded-lg object-cover shrink-0" />
             </div>
             {sidebarOpen && (
               <div className="min-w-0">
-                <div className="font-bold text-sm truncate">CrowdGuard AI</div>
-                <div className={`text-[10px] font-mono-data uppercase tracking-wider truncate ${darkMode ? "text-gray-400" : "text-slate-500"}`}>Aegis Room</div>
+                <div className="font-bold text-[11px] leading-tight line-clamp-2" title="AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System">
+                  AI-Powered Crowd Monitoring &amp; Response
+                </div>
+                <div className={`text-[10px] font-mono-data uppercase tracking-wider truncate ${darkMode ? "text-gray-400" : "text-slate-500"}`}>Control Room</div>
               </div>
             )}
           </div>
@@ -706,24 +785,35 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 md:p-6 pb-24 max-w-7xl w-full mx-auto space-y-6">
+          <Suspense fallback={<div className="p-6 text-sm text-slate-400">Loading module…</div>}>
           {tab === "overview" ? (
-            <OverviewPanel token={token} live={live} darkMode={darkMode} onNavigate={(next) => setTab(next)} />
+            <OverviewPanel
+              key={`ov-${activeVenueId}`}
+              token={token}
+              live={live}
+              darkMode={darkMode}
+              wsStatus={wsStatus}
+              lastLiveAt={lastLiveAt}
+              activeVenueId={activeVenueId}
+              onRefreshLive={refreshLiveTelemetry}
+              onNavigate={(next) => setTab(next)}
+            />
           ) : tab === "cameras" ? (
-            <CameraWall token={token} />
+            <CameraWall key={`cam-${activeVenueId}`} token={token} activeVenueId={activeVenueId} />
           ) : tab === "groups" ? (
-            <GroupsPanel token={token} selectedGroupId={selectedGroupId} onSelectGroup={setSelectedGroupId} />
+            <GroupsPanel key={`grp-${activeVenueId}`} token={token} activeVenueId={activeVenueId} selectedGroupId={selectedGroupId} onSelectGroup={setSelectedGroupId} />
           ) : tab === "zones" ? (
-            <ZonesPanel token={token} live={live} />
+            <ZonesPanel key={`zon-${activeVenueId}`} token={token} activeVenueId={activeVenueId} live={live} />
           ) : tab === "atzri" ? (
-            <ATZRIPanel live={live} token={token} />
+            <ATZRIPanel key={`atz-${activeVenueId}`} live={live} token={token} activeVenueId={activeVenueId} />
           ) : tab === "alerts" ? (
-            <AlertsPanel token={token} />
+            <AlertsPanel key={`alt-${activeVenueId}`} token={token} activeVenueId={activeVenueId} />
           ) : tab === "incidents" ? (
-            <IncidentsPanel token={token} />
+            <IncidentsPanel key={`inc-${activeVenueId}`} token={token} activeVenueId={activeVenueId} />
           ) : tab === "playbooks" ? (
-            <PlaybooksPanel token={token} />
+            <PlaybooksPanel key={`pbk-${activeVenueId}`} token={token} activeVenueId={activeVenueId} />
           ) : tab === "responders" ? (
-            <RespondersPanel token={token} />
+            <RespondersPanel key={`rsp-${activeVenueId}`} token={token} activeVenueId={activeVenueId} />
           ) : tab === "orgs" ? (
             <OrgsVenuesPanel
               token={token}
@@ -739,8 +829,9 @@ export default function App() {
           ) : tab === "health" ? (
             <SystemHealthPanel token={token} />
           ) : (
-            <AnalyticsPanel token={token} />
+            <AnalyticsPanel key={`ana-${activeVenueId}`} token={token} activeVenueId={activeVenueId} />
           )}
+          </Suspense>
         </main>
       </div>
 

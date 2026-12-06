@@ -6,8 +6,17 @@ interface WorkerHealth {
   status: string;
   fps: number;
   latency_ms: number;
+  p95_inference_ms?: number;
   tracks_count: number;
   dropped_frames?: number;
+  adaptive_skipped_frames?: number;
+  capture_failed_frames?: number;
+  stale_frames_dropped?: number;
+  queue_overflow_drops?: number;
+  scheduler_timeouts?: number;
+  queue_depth?: number;
+  degraded_processing?: boolean;
+  last_inference_at?: string;
   blur_score?: number;
   last_error: string;
 }
@@ -31,37 +40,69 @@ interface HealthPayload {
   };
   cache?: { entries: number; hit_rate_pct: number; hits: number; misses: number };
   job_queue?: { queued: number; running: number; completed: number; dead_letter_count: number };
+  scheduler?: {
+    max_concurrent_inferences: number;
+    active_inferences?: number;
+    registered_cameras: number;
+    degraded_cameras: number;
+    cpu_percent: number;
+    scheduler_timeouts?: number;
+    saturation_events?: number;
+    saturated?: boolean;
+  };
   websocket?: { active_clients: number; last_pushed_at: string; last_error: string };
 }
 
 export function SystemHealthPanel({ token }: { token: string }) {
   const [data, setData] = useState<HealthPayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  async function refresh() {
+  async function refresh(signal?: AbortSignal) {
     setLoading(true);
     try {
       const res = await fetch("/api/v1/health", {
         headers: { Authorization: `Bearer ${token}` },
+        signal,
       });
-      if (res.ok) setData(await res.json());
+      if (res.ok) {
+        setData(await res.json());
+        setErrorMsg(null);
+      } else {
+        setErrorMsg(`Health check failed (HTTP ${res.status})`);
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name !== "AbortError") {
+        setErrorMsg("Unable to reach system health endpoint");
+      }
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, 5000);
-    return () => clearInterval(timer);
+    const controller = new AbortController();
+    refresh(controller.signal);
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh(controller.signal);
+    }, 5000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
   }, [token]);
 
   async function restartWorker(cameraId: string) {
-    await fetch(`/api/v1/workers/${cameraId}/restart`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    await refresh();
+    try {
+      const res = await fetch(`/api/v1/workers/${cameraId}/restart`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) setErrorMsg(`Worker restart failed (HTTP ${res.status})`);
+      await refresh();
+    } catch {
+      setErrorMsg("Network error while restarting worker");
+    }
   }
 
   const stateBadge =
@@ -73,6 +114,12 @@ export function SystemHealthPanel({ token }: { token: string }) {
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200 flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="underline">Dismiss</button>
+        </div>
+      )}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Server className="w-5 h-5 text-sky-400" />
@@ -89,7 +136,7 @@ export function SystemHealthPanel({ token }: { token: string }) {
           )}
           <button
             type="button"
-            onClick={refresh}
+            onClick={() => refresh()}
             disabled={loading}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 px-3 py-1.5 text-xs text-slate-200"
           >
@@ -130,9 +177,16 @@ export function SystemHealthPanel({ token }: { token: string }) {
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
-        <h3 className="text-sm font-semibold text-white">
-          Active Vision Workers ({data?.workers.length ?? 0})
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-white">
+            Active Vision Workers ({data?.workers.length ?? 0})
+          </h3>
+          {data?.scheduler && (
+            <span className="text-[11px] font-mono text-slate-400">
+              Scheduler: max {data.scheduler.max_concurrent_inferences} concurrent · {data.scheduler.active_inferences ?? 0} active · {data.scheduler.degraded_cameras} adaptive-degraded · {data.scheduler.scheduler_timeouts ?? 0} timeouts
+            </span>
+          )}
+        </div>
         {!data || data.workers.length === 0 ? (
           <p className="text-xs text-slate-400">No active camera workers running.</p>
         ) : (
@@ -143,9 +197,9 @@ export function SystemHealthPanel({ token }: { token: string }) {
                   <th className="py-2 pr-3">Camera ID</th>
                   <th className="py-2 pr-3">Status</th>
                   <th className="py-2 pr-3">FPS</th>
-                  <th className="py-2 pr-3">Latency</th>
+                  <th className="py-2 pr-3">Latency / p95</th>
                   <th className="py-2 pr-3">Tracks</th>
-                  <th className="py-2 pr-3">Dropped Frames</th>
+                  <th className="py-2 pr-3">Drops / Skips / Q</th>
                   <th className="py-2 pr-3">Last Error</th>
                   <th className="py-2 pr-3">Action</th>
                 </tr>
@@ -167,10 +221,17 @@ export function SystemHealthPanel({ token }: { token: string }) {
                         {w.status}
                       </span>
                     </td>
-                    <td className="py-2.5 pr-3">{w.fps}</td>
-                    <td className="py-2.5 pr-3">{w.latency_ms} ms</td>
+                    <td className="py-2.5 pr-3">
+                      {w.fps}
+                      {w.degraded_processing && (
+                        <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">ADAPTIVE</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 pr-3">{w.latency_ms} ms {w.p95_inference_ms ? `(p95 ${w.p95_inference_ms})` : ""}</td>
                     <td className="py-2.5 pr-3">{w.tracks_count}</td>
-                    <td className="py-2.5 pr-3">{w.dropped_frames ?? 0}</td>
+                    <td className="py-2.5 pr-3 font-mono text-[11px]">
+                      drop:{w.dropped_frames ?? 0} (cap:{w.capture_failed_frames ?? 0} ovf:{w.queue_overflow_drops ?? 0}) · skip:{w.adaptive_skipped_frames ?? 0} · q:{w.queue_depth ?? 0}
+                    </td>
                     <td className="py-2.5 pr-3 text-amber-300">{w.last_error || "—"}</td>
                     <td className="py-2.5 pr-3">
                       <button

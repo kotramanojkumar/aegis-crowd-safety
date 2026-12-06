@@ -100,7 +100,7 @@ const SKILLS = [
   "incident_command",
 ];
 
-export function RespondersPanel({ token }: { token: string }) {
+export function RespondersPanel({ token, activeVenueId = "" }: { token: string; activeVenueId?: string }) {
   const [responders, setResponders] = useState<ResponderItem[]>([]);
   const [incidents, setIncidents] = useState<IncidentOption[]>([]);
   const [dispatches, setDispatches] = useState<DispatchAssignment[]>([]);
@@ -115,6 +115,7 @@ export function RespondersPanel({ token }: { token: string }) {
 
   // New responder form
   const [name, setName] = useState("");
+  const [accountUsername, setAccountUsername] = useState("");
   const [role, setRole] = useState("responder");
   const [team, setTeam] = useState("security");
   const [selectedSkills, setSelectedSkills] = useState<string[]>(["crowd_control"]);
@@ -129,6 +130,9 @@ export function RespondersPanel({ token }: { token: string }) {
   const [reqSkill, setReqSkill] = useState("");
   const [legacyLinks, setLegacyLinks] = useState<Array<{ responder_name: string; respond_url: string }>>([]);
   const [zoneCheckinInputs, setZoneCheckinInputs] = useState<Record<string, string>>({});
+  const [rejectTarget, setRejectTarget] = useState<DispatchAssignment | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
   const authHeaders = { Authorization: `Bearer ${token}` };
@@ -139,13 +143,15 @@ export function RespondersPanel({ token }: { token: string }) {
     if (teamFilter) params.set("team", teamFilter);
     if (skillFilter) params.set("skill", skillFilter);
     if (availFilter) params.set("availability_status", availFilter);
+    if (activeVenueId) params.set("venue_id", activeVenueId);
     const qs = params.toString() ? `?${params.toString()}` : "";
+    const vq = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
 
     const [rRes, iRes, dRes, aRes] = await Promise.all([
       fetch(`/api/v1/responders${qs}`, { headers: authHeaders }),
-      fetch("/api/v1/incidents", { headers: authHeaders }),
-      fetch("/api/v1/dispatches", { headers: authHeaders }),
-      fetch("/api/v1/dispatches/analytics", { headers: authHeaders }),
+      fetch(`/api/v1/incidents${vq}`, { headers: authHeaders }),
+      fetch(`/api/v1/dispatches${vq}`, { headers: authHeaders }),
+      fetch(`/api/v1/dispatches/analytics${vq}`, { headers: authHeaders }),
     ]);
     if (rRes.ok) setResponders((await rRes.json()).items || []);
     if (iRes.ok) {
@@ -159,7 +165,7 @@ export function RespondersPanel({ token }: { token: string }) {
 
   useEffect(() => {
     refresh();
-  }, [token, search, teamFilter, skillFilter, availFilter]);
+  }, [token, activeVenueId, search, teamFilter, skillFilter, availFilter]);
 
   async function addResponder(e: React.FormEvent) {
     e.preventDefault();
@@ -169,8 +175,10 @@ export function RespondersPanel({ token }: { token: string }) {
       headers: { ...authHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({
         name,
+        account_username: accountUsername.trim(),
         role,
         team,
+        venue_id: activeVenueId || null,
         skills: selectedSkills,
         assigned_zones: zoneInput.trim() ? [zoneInput.trim()] : [],
         phone,
@@ -180,6 +188,7 @@ export function RespondersPanel({ token }: { token: string }) {
     });
     if (res.ok) {
       setName("");
+      setAccountUsername("");
       setZoneInput("");
       setPhone("");
       setEmail("");
@@ -268,19 +277,21 @@ export function RespondersPanel({ token }: { token: string }) {
     }
   }
 
-  async function transitionDispatch(a: DispatchAssignment, to_status: string) {
+  async function transitionDispatch(a: DispatchAssignment, to_status: string, explicitReason = "") {
     setErrorMsg("");
-    let reason = "";
-    if (to_status === "rejected") {
-      reason = window.prompt("Rejection reason (required):") || "";
-      if (!reason.trim()) return;
+    if (to_status === "rejected" && !explicitReason.trim()) {
+      setRejectTarget(a);
+      setRejectReason("");
+      return;
     }
     const res = await fetch(`/api/v1/dispatches/${a.id}/transition`, {
       method: "POST",
       headers: { ...authHeaders, "Content-Type": "application/json" },
-      body: JSON.stringify({ to_status, reason, expected_version: a.version }),
+      body: JSON.stringify({ to_status, reason: explicitReason.trim(), expected_version: a.version }),
     });
     if (res.ok) {
+      setRejectTarget(null);
+      setRejectReason("");
       await refresh();
     } else {
       const err = await res.json().catch(() => ({ detail: "Transition failed" }));
@@ -341,14 +352,17 @@ export function RespondersPanel({ token }: { token: string }) {
         <h3 className="text-sm font-semibold text-white flex items-center gap-2">
           <Users className="w-4 h-4 text-sky-400" /> Register Responder Profile
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Responder Name" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" required />
-          <select value={team} onChange={(e) => setTeam(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
+          <input aria-label="Responder Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Responder Name" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" required />
+          <input aria-label="Account Username" value={accountUsername} onChange={(e) => setAccountUsername(e.target.value)} placeholder="Account Username (PWA login)" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          <select aria-label="Responder Team" value={team} onChange={(e) => setTeam(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
             {TEAMS.map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
           </select>
-          <input value={role} onChange={(e) => setRole(e.target.value)} placeholder="Role (e.g. medic, marshal)" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
-          <input value={zoneInput} onChange={(e) => setZoneInput(e.target.value)} placeholder="Zone ID (optional)" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
-          <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          <input aria-label="Responder Role" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Role (e.g. medic, marshal)" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          <input aria-label="Assigned Zone ID" value={zoneInput} onChange={(e) => setZoneInput(e.target.value)} placeholder="Zone ID (optional)" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          <input aria-label="Responder Email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          <input aria-label="Responder Phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone (optional)" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          <input aria-label="Telegram Chat ID" value={tg} onChange={(e) => setTg(e.target.value)} placeholder="Telegram Chat ID (optional)" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
           <button type="submit" className="inline-flex items-center justify-center gap-1 rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-2 text-xs font-medium text-white">
             <Plus className="w-3.5 h-3.5" /> Add Responder
           </button>
@@ -432,6 +446,33 @@ export function RespondersPanel({ token }: { token: string }) {
         <h3 className="text-sm font-semibold text-white flex items-center gap-2">
           <Activity className="w-4 h-4 text-amber-400" /> Dispatch Assignments ({dispatches.length})
         </h3>
+        {rejectTarget && (
+          <div className="rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-rose-200">Rejection reason for {rejectTarget.responder_name}:</span>
+            <input
+              aria-label="Dispatch rejection reason"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Enter required reason..."
+              className="flex-1 min-w-[180px] rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-white"
+            />
+            <button
+              type="button"
+              onClick={() => transitionDispatch(rejectTarget, "rejected", rejectReason)}
+              disabled={!rejectReason.trim()}
+              className="rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-50 px-2.5 py-1 text-white"
+            >
+              Confirm Reject
+            </button>
+            <button
+              type="button"
+              onClick={() => { setRejectTarget(null); setRejectReason(""); }}
+              className="rounded border border-slate-700 px-2.5 py-1 text-slate-300"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
         <div className="space-y-2">
           {dispatches.map((a) => (
             <div key={a.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -475,13 +516,17 @@ export function RespondersPanel({ token }: { token: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
-                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..." className="pl-7 pr-2 py-1 rounded border border-slate-700 bg-slate-950 text-xs text-white w-32" />
+                <input aria-label="Search responders" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..." className="pl-7 pr-2 py-1 rounded border border-slate-700 bg-slate-950 text-xs text-white w-32" />
               </div>
-              <select value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white">
+              <select aria-label="Filter by team" value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white">
                 <option value="">All Teams</option>
                 {TEAMS.map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
               </select>
-              <select value={availFilter} onChange={(e) => setAvailFilter(e.target.value)} className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white">
+              <select aria-label="Filter by skill" value={skillFilter} onChange={(e) => setSkillFilter(e.target.value)} className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white">
+                <option value="">All Skills</option>
+                {SKILLS.map((sk) => <option key={sk} value={sk}>{sk.replace("_", " ")}</option>)}
+              </select>
+              <select aria-label="Filter by availability" value={availFilter} onChange={(e) => setAvailFilter(e.target.value)} className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white">
                 <option value="">All Status</option>
                 <option value="available">Available</option>
                 <option value="assigned">Assigned</option>
@@ -509,6 +554,7 @@ export function RespondersPanel({ token }: { token: string }) {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <select
+                    aria-label={`Availability for ${r.name}`}
                     value={r.availability_status}
                     onChange={(e) => updateAvailability(r.id, e.target.value)}
                     className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-white"
@@ -519,13 +565,41 @@ export function RespondersPanel({ token }: { token: string }) {
                     <option value="off_duty">Off Duty</option>
                   </select>
                   <input
+                    aria-label={`Zone check-in for ${r.name}`}
                     value={zoneCheckinInputs[r.id] || ""}
                     onChange={(e) => setZoneCheckinInputs((p) => ({ ...p, [r.id]: e.target.value }))}
                     placeholder="Zone check-in..."
                     className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-white w-28"
                   />
                   <button onClick={() => checkInZone(r.id)} className="rounded bg-slate-800 hover:bg-slate-700 px-2 py-1 text-[11px] text-slate-200">Set Zone</button>
-                  <button onClick={() => deleteResponder(r.id)} className="text-rose-400 hover:text-rose-300"><Trash2 className="w-3.5 h-3.5" /></button>
+                  {confirmDeleteId === r.id ? (
+                    <span className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => { setConfirmDeleteId(null); deleteResponder(r.id); }}
+                        className="rounded bg-rose-600 hover:bg-rose-500 px-2 py-0.5 text-[10px] text-white"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300"
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Delete responder ${r.name}`}
+                      title={`Delete ${r.name}`}
+                      onClick={() => setConfirmDeleteId(r.id)}
+                      className="text-rose-400 hover:text-rose-300"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

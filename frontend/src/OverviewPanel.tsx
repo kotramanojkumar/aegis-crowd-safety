@@ -15,10 +15,23 @@ interface Props {
   token: string;
   live: LiveTelemetry | null;
   darkMode: boolean;
+  wsStatus?: "connecting" | "live" | "offline";
+  lastLiveAt?: string | null;
+  activeVenueId?: string;
+  onRefreshLive?: () => void;
   onNavigate: (tab: "cameras" | "zones" | "atzri" | "alerts" | "analytics") => void;
 }
 
-export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
+export function OverviewPanel({
+  token,
+  live,
+  darkMode,
+  wsStatus = "connecting",
+  lastLiveAt = null,
+  activeVenueId = "",
+  onRefreshLive,
+  onNavigate,
+}: Props) {
   const [recentAlerts, setRecentAlerts] = useState<
     Array<{ id: string; severity: string; explanation: string; created_at: string }>
   >([]);
@@ -30,23 +43,33 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
     humidity_pct: number | null;
     heat_risk: string;
   } | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
+    const controller = new AbortController();
     const headers = { Authorization: `Bearer ${token}` };
-    fetch("/api/v1/alerts", { headers })
-      .then((r) => (r.ok ? r.json() : null))
+    const vq = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
+    setFetchError(null);
+    fetch(`/api/v1/alerts${vq}`, { headers, signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error(`Alerts HTTP ${r.status}`);
+        return r.json();
+      })
       .then((al) => {
         if (al?.items) setRecentAlerts(al.items.slice(0, 5));
       })
-      .catch(() => {});
-    fetch("/api/v1/environment", { headers })
+      .catch((err) => {
+        if (err?.name !== "AbortError") setFetchError("Unable to load overview alerts");
+      });
+    fetch("/api/v1/environment", { headers, signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setEnvData(d);
       })
       .catch(() => {});
-  }, [token, refreshTick]);
+    return () => controller.abort();
+  }, [token, activeVenueId, refreshTick]);
 
   const cardCls = darkMode
     ? "cs-glass rounded-2xl p-5"
@@ -62,17 +85,35 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
   const camerasTotal = live?.venue.cameras_total ?? 0;
   const activeAlerts = live?.venue.active_alerts ?? recentAlerts.length;
   const zones = live?.zones || [];
+  const telemetryReady = live !== null;
 
   const highRiskZones = zones.filter((z) => {
     const lvl = (z as unknown as { atzri_level?: string }).atzri_level;
     return lvl === "HIGH" || lvl === "CRITICAL" || z.risk_level === "critical";
   }).length;
 
-  const penalty = Math.min(90, activeAlerts * 15 + highRiskZones * 20);
-  const safetyPct = Math.max(10, 100 - penalty);
+  const zoneAtzriScores = zones.map((z) => {
+    const raw = z as unknown as { atzri_score?: number; atzri_level?: string };
+    return { score: Number(raw.atzri_score ?? 0), level: String(raw.atzri_level ?? "LOW") };
+  });
+  const hasZoneAtzri = zoneAtzriScores.length > 0;
+  const peakZoneAtzri = hasZoneAtzri
+    ? zoneAtzriScores.reduce((best, cur) => (cur.score > best.score ? cur : best), zoneAtzriScores[0])
+    : { score: 0, level: "LOW" };
+  const peakAtzriScore = Math.round(Math.max(0, Math.min(100, peakZoneAtzri.score)));
+  const peakAtzriLevel = peakZoneAtzri.level;
+  const atzriStrokeColor =
+    peakAtzriLevel === "CRITICAL"
+      ? "#ef4444"
+      : peakAtzriLevel === "HIGH"
+      ? "#f97316"
+      : peakAtzriLevel === "MODERATE"
+      ? "#eab308"
+      : "#a855f7";
+
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference - (safetyPct / 100) * circumference;
+  const strokeDashoffset = circumference - ((hasZoneAtzri ? peakAtzriScore : 0) / 100) * circumference;
 
   const camHealthPct = camerasTotal > 0 ? Math.round((camerasOnline / camerasTotal) * 100) : 100;
   const maxZoneCount = Math.max(1, ...zones.map((z) => z.occupancy || 0));
@@ -93,10 +134,26 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
             <span>{todayLabel}</span>
           </div>
 
-          <div className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-mono-data ${ctrlCls}`}>
-            <span className="w-1.5 h-1.5 rounded-full bg-[#22c55e]" />
-            <span>3s WS</span>
+          <div
+            title={lastLiveAt ? `Last telemetry update: ${new Date(lastLiveAt).toLocaleTimeString()}` : "Awaiting WebSocket telemetry"}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-mono-data ${ctrlCls}`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                wsStatus === "live" ? "bg-[#22c55e]" : wsStatus === "connecting" ? "bg-amber-400" : "bg-rose-500"
+              }`}
+            />
+            <span>
+              {wsStatus === "live"
+                ? `Live WS${lastLiveAt ? ` · ${new Date(lastLiveAt).toLocaleTimeString()}` : ""}`
+                : wsStatus === "connecting"
+                ? "WS Connecting"
+                : "WS Offline"}
+            </span>
           </div>
+          {fetchError && (
+            <span className="text-[11px] text-rose-400 font-mono-data">{fetchError}</span>
+          )}
 
           {envData && (
             envData.available && envData.temperature_c !== null ? (
@@ -219,7 +276,7 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
             <div className="h-1 w-full rounded-full bg-white/5 overflow-hidden">
               <div
                 className="h-full aegis-bar"
-                style={{ width: `${Math.min(100, Math.max(8, safetyPct))}%` }}
+                style={{ width: `${hasZoneAtzri ? Math.min(100, Math.max(8, peakAtzriScore)) : 0}%` }}
               />
             </div>
 
@@ -266,7 +323,7 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
         {/* Row 1 Right: 3-col Circular KPI Widget */}
         <div className={`${cardCls} col-span-12 md:col-span-6 lg:col-span-3 order-2 lg:order-3 flex flex-col items-center justify-between`}>
           <div className="w-full flex items-center justify-between">
-            <span className="aegis-label">Safety Index</span>
+            <span className="aegis-label">ATZRI Peak</span>
             <span className="text-[10px] font-mono-data text-[#a855f7] font-bold">ATZRI</span>
           </div>
 
@@ -285,7 +342,7 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
                 cy="64"
                 r={radius}
                 fill="none"
-                stroke="#a855f7"
+                stroke={atzriStrokeColor}
                 strokeWidth="12"
                 strokeLinecap="round"
                 strokeDasharray={circumference}
@@ -295,16 +352,22 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
               <span className={`text-[30px] leading-none font-black font-mono-data ${headText}`}>
-                {safetyPct}%
+                {telemetryReady && hasZoneAtzri ? `${peakAtzriScore}` : "--"}
               </span>
               <span className="text-[8px] uppercase tracking-tighter text-gray-400 mt-1 font-bold">
-                {activeAlerts > 0 ? "Alert" : "Status"}
+                {!telemetryReady ? "Awaiting" : hasZoneAtzri ? peakAtzriLevel : "No Zones"}
               </span>
             </div>
           </div>
 
           <div className={`text-[11px] font-mono-data ${subText}`}>
-            {activeAlerts === 0 ? "Nominal crowd flow" : `${activeAlerts} active alert(s)`}
+            {!telemetryReady
+              ? "Awaiting live telemetry..."
+              : !hasZoneAtzri
+              ? "No active monitored zones"
+              : activeAlerts === 0
+              ? `Peak zone risk: ${peakAtzriLevel}`
+              : `${activeAlerts} active alert(s) · ${peakAtzriLevel}`}
           </div>
         </div>
 
@@ -316,9 +379,12 @@ export function OverviewPanel({ token, live, darkMode, onNavigate }: Props) {
               <span className="aegis-label">Zone Density Ranking</span>
             </div>
             <button
-              onClick={() => setRefreshTick((t) => t + 1)}
+              onClick={() => {
+                setRefreshTick((t) => t + 1);
+                onRefreshLive?.();
+              }}
               aria-label="Refresh density ranking"
-              className="p-1.5 rounded-lg hover:bg-white/5 text-gray-400 hover:text-white transition-transform duration-500 hover:rotate-360"
+              className="p-1.5 rounded-lg hover:bg-white/5 text-gray-400 hover:text-white transition-transform duration-500 hover:rotate-180"
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </button>

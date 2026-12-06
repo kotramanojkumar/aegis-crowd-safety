@@ -1,14 +1,12 @@
-"""Camera CRUD, video file upload, connection test, and authenticated MJPEG streaming."""
+"""Camera CRUD, connection test, and authenticated MJPEG streaming (zero media upload persistence)."""
 from __future__ import annotations
 
 import os
 import re
-import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -18,18 +16,14 @@ from vision.pipeline import probe_usb_devices, test_source_connection
 from .audit import record_audit
 from .config import get_settings
 from .db import get_db
-from .models import AdminAccount, Camera
+from .models import AdminAccount, Camera, CameraGroup
+from .rbac import assert_camera_access, assert_venue_access, resolve_scoped_camera_ids
 from .routes_auth import get_current_admin
 from .security import decode_token, decrypt_secret, encrypt_secret
 from .vision_bridge import get_worker, mjpeg_frames, start_camera_worker, stop_camera_worker
 
 router = APIRouter(prefix="/api/v1/cameras", tags=["cameras"])
 
-ALLOWED_VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
-ALLOWED_PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
-ALLOWED_UPLOAD_EXTS = ALLOWED_VIDEO_EXTS | ALLOWED_PHOTO_EXTS
-MAX_UPLOAD_BYTES = 3 * 1024 * 1024 * 1024  # 3 GB
-MAX_VIDEO_DURATION_SEC = 4 * 60 * 60       # 4 hours
 CREDENTIAL_RE = re.compile(r"://[^/@]+:[^/@]+@")
 
 
@@ -120,10 +114,17 @@ def list_usb_devices(
 
 @router.get("")
 def list_cameras(
+    venue_id: str | None = None,
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    cams = db.query(Camera).order_by(Camera.created_at.desc()).all()
+    cam_ids = resolve_scoped_camera_ids(db, admin, venue_id)
+    if cam_ids is not None:
+        if not cam_ids:
+            return {"items": []}
+        cams = db.query(Camera).filter(Camera.id.in_(cam_ids)).order_by(Camera.created_at.desc()).all()
+    else:
+        cams = db.query(Camera).order_by(Camera.created_at.desc()).all()
     return {"items": [_serialize_camera(c) for c in cams]}
 
 
@@ -182,6 +183,11 @@ def update_camera(
     cam = db.query(Camera).filter(Camera.id == camera_id).first()
     if not cam:
         raise HTTPException(status_code=404, detail="Camera not found")
+    assert_camera_access(db, admin, camera_id)
+    if body.group_id:
+        grp = db.query(CameraGroup).filter(CameraGroup.id == body.group_id).first()
+        if grp and grp.venue_id:
+            assert_venue_access(db, admin, grp.venue_id)
     for field in ("name", "mount_type", "floor_label", "group_id", "map_position"):
         val = getattr(body, field)
         if val is not None or field == "group_id":
@@ -212,6 +218,7 @@ def delete_camera(
     cam = db.query(Camera).filter(Camera.id == camera_id).first()
     if not cam:
         raise HTTPException(status_code=404, detail="Camera not found")
+    assert_camera_access(db, admin, camera_id)
     stop_camera_worker(camera_id)
     db.delete(cam)
     db.commit()
@@ -226,73 +233,18 @@ def delete_camera(
     )
 
 
-@router.post("/upload")
+@router.post("/upload", status_code=status.HTTP_410_GONE)
 def upload_video_file(
-    request: Request,
-    file: UploadFile = File(...),
     admin: AdminAccount = Depends(get_current_admin),
-    db: Session = Depends(get_db),
 ) -> dict:
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in ALLOWED_UPLOAD_EXTS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported file format. Allowed: {', '.join(sorted(ALLOWED_UPLOAD_EXTS))}",
-        )
-    upload_dir = Path(get_settings().media_dir) / "uploads"
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    target = upload_dir / f"{uuid.uuid4().hex}{ext}"
-
-    total_bytes = 0
-    chunk_size = 1024 * 1024
-    try:
-        with target.open("wb") as out:
-            while True:
-                chunk = file.file.read(chunk_size)
-                if not chunk:
-                    break
-                total_bytes += len(chunk)
-                if total_bytes > MAX_UPLOAD_BYTES:
-                    raise HTTPException(status_code=413, detail="Uploaded file exceeds 3 GB limit")
-                out.write(chunk)
-    except HTTPException:
-        target.unlink(missing_ok=True)
-        raise
-
-    media_type = "photo" if ext in ALLOWED_PHOTO_EXTS else "video"
-    duration_sec: float | None = None
-    if media_type == "video":
-        import cv2
-
-        cap = cv2.VideoCapture(str(target))
-        try:
-            if cap.isOpened():
-                fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
-                frame_count = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0
-                if fps > 0 and frame_count > 0:
-                    duration_sec = round(frame_count / fps, 2)
-                    if duration_sec > MAX_VIDEO_DURATION_SEC:
-                        target.unlink(missing_ok=True)
-                        raise HTTPException(status_code=400, detail="Video length exceeds 4-hour limit")
-        finally:
-            cap.release()
-
-    client_ip = request.client.host if request.client else ""
-    record_audit(
-        db,
-        actor=admin.username,
-        action=f"camera.{media_type}_uploaded",
-        target_type="file",
-        target_id=target.name,
-        ip_address=client_ip,
+    """Persistent camera photo/video uploads are disabled by the privacy policy."""
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail=(
+            "Persistent camera-media uploads are disabled by the privacy policy. "
+            "Use live webcam, IP/HTTP, RTSP, or built-in sample sources instead."
+        ),
     )
-    return {
-        "path": str(target),
-        "filename": file.filename,
-        "media_type": media_type,
-        "size_bytes": total_bytes,
-        "duration_seconds": duration_sec,
-    }
 
 
 @router.post("/{camera_id}/test")
@@ -305,6 +257,7 @@ def test_and_start_camera(
     cam = db.query(Camera).filter(Camera.id == camera_id).first()
     if not cam:
         raise HTTPException(status_code=404, detail="Camera not found")
+    assert_camera_access(db, admin, camera_id)
     uri = _decode_uri(cam.source_uri_enc)
     if cam.source_type == "mobile":
         return {"ok": True, "status": cam.status, "message": "Mobile cameras connect via QR pairing."}
@@ -357,12 +310,13 @@ def stream_camera(
         raise HTTPException(status_code=401, detail="Authentication required for stream")
     payload = decode_token(bearer, "access")
     admin = db.query(AdminAccount).filter(AdminAccount.username == payload["sub"]).first()
-    if not admin:
-        raise HTTPException(status_code=401, detail="Admin account not found")
+    if not admin or not getattr(admin, "is_active", True):
+        raise HTTPException(status_code=401, detail="Admin account not found or inactive")
 
     cam = db.query(Camera).filter(Camera.id == camera_id).first()
     if not cam:
         raise HTTPException(status_code=404, detail="Camera not found")
+    assert_camera_access(db, admin, camera_id)
 
     worker = get_worker(camera_id)
     if worker is None:

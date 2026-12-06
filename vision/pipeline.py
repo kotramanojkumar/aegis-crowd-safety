@@ -22,9 +22,10 @@ from .analytics import (
     ZoneConfig,
     ZoneMetrics,
 )
-from .atzri import ATZRIEngine
+from .atzri import ATZRIEngine, EnvironmentSignal
 from .media_buffer import FrameRingBuffer
 from .motion import PerZoneMotionAnalyzer
+from .scheduler import get_scheduler
 
 logger = logging.getLogger("crowdsafety.vision.pipeline")
 
@@ -44,8 +45,17 @@ class TrackedPerson:
 class CameraMetrics:
     fps: float = 0.0
     inference_ms: float = 0.0
+    p95_inference_ms: float = 0.0
     tracks_count: int = 0
     dropped_frames: int = 0
+    adaptive_skipped_frames: int = 0
+    capture_failed_frames: int = 0
+    stale_frames_dropped: int = 0
+    queue_overflow_drops: int = 0
+    scheduler_timeouts: int = 0
+    queue_depth: int = 0
+    degraded_processing: bool = False
+    last_inference_at: str = ""
     blur_score: float = 0.0
     status: str = "offline"
     last_error: str = ""
@@ -287,6 +297,23 @@ def open_capture(source_type: str, source_uri: str, preferred_backend: str | Non
             if cap is not None:
                 cap.release()
         return cv2.VideoCapture(idx), "default"
+    if source_type in ("rtsp", "http") or source_uri.lower().startswith(("rtsp://", "http://", "https://")):
+        open_timeout_ms = int(os.getenv("CS_STREAM_OPEN_TIMEOUT_MS", "1500"))
+        read_timeout_ms = int(os.getenv("CS_STREAM_READ_TIMEOUT_MS", "1500"))
+        try:
+            cap = cv2.VideoCapture(
+                source_uri,
+                cv2.CAP_FFMPEG,
+                [
+                    cv2.CAP_PROP_OPEN_TIMEOUT_MSEC,
+                    open_timeout_ms,
+                    cv2.CAP_PROP_READ_TIMEOUT_MSEC,
+                    read_timeout_ms,
+                ],
+            )
+            return cap, "ffmpeg"
+        except (cv2.error, TypeError):
+            pass
     return cv2.VideoCapture(source_uri), "default"
 
 
@@ -361,6 +388,55 @@ def test_source_connection(source_type: str, source_uri: str) -> tuple[bool, dic
         cap.release()
 
 
+def _apply_atzri_to_zones(
+    frame: np.ndarray,
+    tracks: list[TrackedPerson],
+    zones: list[ZoneConfig],
+    zm: list[ZoneMetrics],
+    motion_analyzer: PerZoneMotionAnalyzer,
+    atzri: ATZRIEngine,
+    env_provider: Callable[[], EnvironmentSignal] | None,
+) -> None:
+    if not zm:
+        return
+    motion_map = motion_analyzer.analyze(frame, zones)
+    z_cfg_map = {z.id: z for z in zones}
+    rel = round(sum(p.confidence for p in tracks) / len(tracks), 2) if tracks else 0.85
+    env_sig = env_provider() if env_provider else None
+    for z_m in zm:
+        mot = motion_map.get(z_m.zone_id)
+        zc = z_cfg_map.get(z_m.zone_id)
+        if mot:
+            z_m.motion_magnitude = mot.motion_magnitude
+            z_m.flow_inconsistency = mot.flow_inconsistency
+        if zc:
+            az = atzri.assess_zone(
+                zone_id=zc.id,
+                zone_name=zc.name,
+                zone_type=zc.zone_type,
+                occupancy=z_m.occupancy,
+                max_occupancy=zc.max_occupancy,
+                density_sqm=z_m.density_sqm,
+                density_limit=zc.density_limit,
+                motion_anomaly=mot.motion_anomaly if mot else 0.0,
+                flow_inconsistency=mot.flow_inconsistency if mot else 0.0,
+                reliability=rel,
+                environment=env_sig,
+            )
+            z_m.atzri_score = az.score
+            z_m.atzri_level = az.level
+            z_m.atzri_trend = az.trend
+            z_m.atzri_reasons = az.reasons
+            z_m.atzri_components = az.components
+            z_m.camera_score = az.camera_score
+            z_m.env_contribution = az.env_contribution
+            z_m.env_status = az.env_status
+            z_m.env_quality = az.env_quality
+            z_m.env_source = az.env_source
+            z_m.env_timestamp = az.env_timestamp
+            z_m.reliability = az.reliability
+
+
 class CameraStreamWorker:
     """Background capture + YOLO/ByteTrack worker for a single camera."""
 
@@ -372,12 +448,14 @@ class CameraStreamWorker:
         model_path: str = DEFAULT_MODEL_PATH,
         media_dir: str = "data/media",
         on_alert: Callable[[str, AlertViolation, str, str], None] | None = None,
+        env_provider: Callable[[], EnvironmentSignal] | None = None,
     ) -> None:
         self.camera_id = camera_id
         self.source_type = source_type
         self.source_uri = source_uri
         self.media_dir = media_dir
         self.on_alert = on_alert
+        self.env_provider = env_provider
         self.tracker = PersonTracker(model_path=model_path)
         self.analytics = CrowdAnalyticsEngine()
         self.motion_analyzer = PerZoneMotionAnalyzer()
@@ -385,6 +463,7 @@ class CameraStreamWorker:
         self.ring = FrameRingBuffer(maxlen=90)
         self.metrics = CameraMetrics(status="connecting")
         self._lock = threading.Lock()
+        self._infer_lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._raw_frame: np.ndarray | None = None
@@ -414,10 +493,25 @@ class CameraStreamWorker:
         self._thread = threading.Thread(target=self._run, name=f"cam-{self.camera_id[:8]}", daemon=True)
         self._thread.start()
 
+    def _reset_tracking_state(self) -> None:
+        with self._lock:
+            self._tracks = []
+            self._zone_metrics = []
+        self.metrics.status = "offline"
+        self.metrics.fps = 0.0
+        self.metrics.tracks_count = 0
+        self.metrics.tracks = []
+        self.metrics.zones = []
+
     def stop(self) -> None:
         self._stop.set()
         if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=2.0)
+            self._thread.join(timeout=3.0)
+        self.ring.clear()
+        with self._lock:
+            self._raw_frame = None
+        get_scheduler().unregister(self.camera_id)
+        self._reset_tracking_state()
 
     def get_jpeg(self, *, show_boxes: bool = True, blur_faces: bool = False, show_zones: bool = True) -> bytes | None:
         with self._lock:
@@ -451,24 +545,21 @@ class CameraStreamWorker:
             cap: cv2.VideoCapture | None = None
             if is_image:
                 if static_frame is None:
-                    self.metrics.status = "offline"
+                    self._reset_tracking_state()
                     self.metrics.last_error = "Failed to open photo; retrying..."
-                    time.sleep(2.0)
+                    self._stop.wait(2.0)
                     continue
             else:
                 cap, bname = open_capture(self.source_type, self.source_uri, preferred_backend=preferred_backend)
                 if not cap.isOpened():
-                    self.metrics.status = "offline"
-                    self.metrics.fps = 0.0
-                    with self._lock:
-                        self._tracks = []
+                    self._reset_tracking_state()
                     self.metrics.last_error = (
                         "USB camera disconnected or in use by another app; retrying..."
                         if self.source_type == "webcam"
                         else "Failed to open stream; retrying..."
                     )
                     cap.release()
-                    time.sleep(2.0)
+                    self._stop.wait(2.0)
                     continue
                 preferred_backend = bname
 
@@ -477,6 +568,9 @@ class CameraStreamWorker:
             fps_counter = 0
             fps_t0 = time.perf_counter()
             last_good_ts = time.monotonic()
+            frame_idx = 0
+            scheduler = get_scheduler()
+            scheduler.register(self.camera_id)
 
             try:
                 while not self._stop.is_set():
@@ -492,24 +586,76 @@ class CameraStreamWorker:
                                 cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                                 ok, frame = cap.read()
                             if not ok or frame is None:
+                                self.metrics.capture_failed_frames += 1
                                 self.metrics.dropped_frames += 1
                                 if time.monotonic() - last_good_ts >= 5.0:
-                                    self.metrics.status = "offline"
-                                    self.metrics.fps = 0.0
-                                    with self._lock:
-                                        self._tracks = []
+                                    self._reset_tracking_state()
                                     self.metrics.last_error = "No frame received in 5 seconds; reconnecting..."
                                     break
                                 self.metrics.status = "degraded"
                                 self.metrics.last_error = "Waiting for frame..."
-                                time.sleep(0.2)
+                                self._stop.wait(0.2)
                                 continue
 
                     last_good_ts = time.monotonic()
+                    frame_idx += 1
 
+                    # Stage 5.1: Bounded adaptive scheduling & priority preservation
+                    if any(getattr(zm_i, "atzri_level", "") == "CRITICAL" for zm_i in self._zone_metrics):
+                        scheduler.set_priority(self.camera_id, "critical")
+                    elif any(getattr(zm_i, "atzri_level", "") == "HIGH" for zm_i in self._zone_metrics):
+                        scheduler.set_priority(self.camera_id, "high")
+                    else:
+                        scheduler.set_priority(self.camera_id, "normal")
+
+                    stride, degraded_mode = scheduler.compute_stride(self.camera_id, mean_inf_ms=self.metrics.inference_ms)
+                    self.metrics.degraded_processing = degraded_mode
+                    if stride > 1 and (frame_idx % stride) != 0:
+                        self.metrics.adaptive_skipped_frames += 1
+                        scheduler.mark_adaptive_skipped(self.camera_id)
+                        self.ring.push(frame)
+                        with self._lock:
+                            self._raw_frame = frame
+                        self._stop.wait(0.02 if self.source_type != "file" else 0.05)
+                        continue
+
+                    scheduler.mark_queue_depth(self.camera_id, 1)
+                    acquired = scheduler.acquire_slot(
+                        timeout=0.25,
+                        camera_id=self.camera_id,
+                        stop_event=self._stop,
+                    )
+                    if not acquired:
+                        scheduler.mark_queue_depth(self.camera_id, 0)
+                        if self._stop.is_set():
+                            break
+                        scheduler.mark_queue_overflow(self.camera_id)
+                        self.metrics.queue_overflow_drops += 1
+                        self.metrics.scheduler_timeouts += 1
+                        self.metrics.dropped_frames += 1
+                        self.metrics.degraded_processing = True
+                        self.ring.push(frame)
+                        with self._lock:
+                            self._raw_frame = frame
+                        self._stop.wait(0.02)
+                        continue
                     t_inf = time.perf_counter()
-                    tracks = self.tracker.detect_and_track(frame)
+                    try:
+                        tracks = self.tracker.detect_and_track(frame)
+                    finally:
+                        scheduler.release_slot()
+                        scheduler.mark_queue_depth(self.camera_id, 0)
                     inf_ms = (time.perf_counter() - t_inf) * 1000.0
+                    p95_ms = scheduler.record_inference(self.camera_id, inf_ms)
+                    self.metrics.p95_inference_ms = p95_ms
+                    self.metrics.last_inference_at = scheduler.summary()["cameras"].get(self.camera_id, {}).get("last_inference_at", "")
+                    if frame_idx % 10 == 1:
+                        try:
+                            from .ai_orchestrator import get_model_registry
+
+                            get_model_registry().record("yolov8-person-baseline", inf_ms)
+                        except Exception:
+                            pass
                     h_img, w_img = frame.shape[:2]
                     tracks_norm = [
                         (
@@ -525,48 +671,16 @@ class CameraStreamWorker:
                         tripwires = list(self._tripwires)
                         rules = list(self._rules)
                     zm, tm = self.analytics.evaluate(tracks_norm, zones, tripwires)
-                    motion_map = self.motion_analyzer.analyze(frame, zones)
-                    z_cfg_map = {z.id: z for z in zones}
-                    rel = round(sum(p.confidence for p in tracks) / len(tracks), 2) if tracks else 0.85
-                    for z_m in zm:
-                        mot = motion_map.get(z_m.zone_id)
-                        zc = z_cfg_map.get(z_m.zone_id)
-                        if mot:
-                            z_m.motion_magnitude = mot.motion_magnitude
-                            z_m.flow_inconsistency = mot.flow_inconsistency
-                        if zc:
-                            az = self.atzri.assess_zone(
-                                zone_id=zc.id,
-                                zone_name=zc.name,
-                                zone_type=zc.zone_type,
-                                occupancy=z_m.occupancy,
-                                max_occupancy=zc.max_occupancy,
-                                density_sqm=z_m.density_sqm,
-                                density_limit=zc.density_limit,
-                                motion_anomaly=mot.motion_anomaly if mot else 0.0,
-                                flow_inconsistency=mot.flow_inconsistency if mot else 0.0,
-                                reliability=rel,
-                            )
-                            z_m.atzri_score = az.score
-                            z_m.atzri_level = az.level
-                            z_m.atzri_trend = az.trend
-                            z_m.atzri_reasons = az.reasons
-                            z_m.atzri_components = az.components
-                            z_m.camera_score = az.camera_score
-                            z_m.env_contribution = az.env_contribution
-                            z_m.env_status = az.env_status
-                            z_m.env_quality = az.env_quality
-                            z_m.env_source = az.env_source
-                            z_m.env_timestamp = az.env_timestamp
-                            z_m.reliability = az.reliability
+                    _apply_atzri_to_zones(
+                        frame, tracks, zones, zm, self.motion_analyzer, self.atzri, self.env_provider
+                    )
                     violations = self.analytics.evaluate_rules(zm, zones, rules)
 
                     self.ring.push(frame)
                     if violations and self.on_alert is not None:
-                        snap_key, clip_key = self.ring.snapshot_and_clip(self.media_dir, fps=max(5.0, self.metrics.fps or 10.0))
                         for v in violations:
                             try:
-                                self.on_alert(self.camera_id, v, snap_key, clip_key)
+                                self.on_alert(self.camera_id, v, "", "")
                             except Exception as exc:
                                 logger.warning("Alert callback failed: %s", exc)
 
@@ -590,9 +704,11 @@ class CameraStreamWorker:
                     self.metrics.tripwires = tm
                     self.metrics.status = "online"
 
-                    # Pace file playback ~15 FPS so demo clips loop smoothly
+                    # Pace file playback ~15 FPS; cooperative yield on live streams
                     if self.source_type == "file":
                         time.sleep(0.05)
+                    else:
+                        time.sleep(0.01)
             finally:
                 if cap is not None:
                     cap.release()
@@ -609,17 +725,22 @@ class MobileCameraWorker:
         model_path: str = DEFAULT_MODEL_PATH,
         media_dir: str = "data/media",
         on_alert: Callable[[str, AlertViolation, str, str], None] | None = None,
+        env_provider: Callable[[], EnvironmentSignal] | None = None,
     ) -> None:
         self.camera_id = camera_id
         self.source_type = "mobile"
         self.source_uri = "mobile"
         self.media_dir = media_dir
         self.on_alert = on_alert
+        self.env_provider = env_provider
         self.tracker = PersonTracker(model_path=model_path)
         self.analytics = CrowdAnalyticsEngine()
+        self.motion_analyzer = PerZoneMotionAnalyzer()
+        self.atzri = ATZRIEngine()
         self.ring = FrameRingBuffer(maxlen=60)
         self.metrics = CameraMetrics(status="online")
         self._lock = threading.Lock()
+        self._infer_lock = threading.Lock()
         self._raw_frame: np.ndarray | None = None
         self._tracks: list[TrackedPerson] = []
         self._zones: list[ZoneConfig] = []
@@ -628,12 +749,38 @@ class MobileCameraWorker:
         self._zone_metrics: list[ZoneMetrics] = []
         self._tripwire_metrics: list[TripwireMetrics] = []
         self._frame_times: list[float] = []
+        self._last_frame_mono: float = 0.0
+
+    def _reset_tracking_state(self) -> None:
+        with self._lock:
+            self._tracks = []
+            self._zone_metrics = []
+            self.metrics.status = "offline"
+            self.metrics.fps = 0.0
+            self.metrics.tracks_count = 0
+            self.metrics.tracks = []
+            self.metrics.zones = []
+
+    def check_staleness(self, timeout_sec: float = 10.0) -> None:
+        with self._lock:
+            last = self._last_frame_mono
+            st = self.metrics.status
+        if st == "online" and last > 0 and (time.monotonic() - last) > timeout_sec:
+            self._reset_tracking_state()
 
     def start(self) -> None:
         self.metrics.status = "online"
 
     def stop(self) -> None:
-        self.metrics.status = "offline"
+        self.ring.clear()
+        with self._lock:
+            self._raw_frame = None
+        self._reset_tracking_state()
+
+    def record_stale_drop(self) -> None:
+        with self._lock:
+            self.metrics.stale_frames_dropped += 1
+            self.metrics.dropped_frames += 1
 
     def update_geometry(
         self,
@@ -649,42 +796,46 @@ class MobileCameraWorker:
                 self._rules = list(rules)
 
     def push_jpeg(self, jpeg_bytes: bytes) -> None:
-        arr = np.frombuffer(jpeg_bytes, dtype=np.uint8)
-        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-        if frame is None:
-            raise ValueError("Invalid JPEG frame")
+        with self._infer_lock:
+            arr = np.frombuffer(jpeg_bytes, dtype=np.uint8)
+            frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+            if frame is None:
+                raise ValueError("Invalid JPEG frame")
 
-        t0 = time.perf_counter()
-        tracks = self.tracker.detect_and_track(frame)
-        inf_ms = (time.perf_counter() - t0) * 1000.0
-        h_img, w_img = frame.shape[:2]
-        tracks_norm = [
-            (p.track_id, ((p.bbox[0] + p.bbox[2]) * 0.5) / max(1, w_img), p.bbox[3] / max(1, h_img))
-            for p in tracks
-        ]
-        with self._lock:
-            zones = list(self._zones)
-            rules = list(self._rules)
-        zm, _ = self.analytics.evaluate(tracks_norm, zones, [])
-        violations = self.analytics.evaluate_rules(zm, zones, rules)
-        self.ring.push(frame)
-        if violations and self.on_alert is not None:
-            snap_key, clip_key = self.ring.snapshot_and_clip(self.media_dir, fps=max(2.0, self.metrics.fps or 4.0))
-            for v in violations:
-                self.on_alert(self.camera_id, v, snap_key, clip_key)
+            t0 = time.perf_counter()
+            tracks = self.tracker.detect_and_track(frame)
+            inf_ms = (time.perf_counter() - t0) * 1000.0
+            h_img, w_img = frame.shape[:2]
+            tracks_norm = [
+                (p.track_id, ((p.bbox[0] + p.bbox[2]) * 0.5) / max(1, w_img), p.bbox[3] / max(1, h_img))
+                for p in tracks
+            ]
+            with self._lock:
+                zones = list(self._zones)
+                rules = list(self._rules)
+            zm, _ = self.analytics.evaluate(tracks_norm, zones, [])
+            _apply_atzri_to_zones(
+                frame, tracks, zones, zm, self.motion_analyzer, self.atzri, self.env_provider
+            )
+            violations = self.analytics.evaluate_rules(zm, zones, rules)
+            self.ring.push(frame)
+            if violations and self.on_alert is not None:
+                for v in violations:
+                    self.on_alert(self.camera_id, v, "", "")
 
-        now = time.monotonic()
-        with self._lock:
-            self._raw_frame = frame
-            self._tracks = tracks
-            self._zone_metrics = zm
-            self._frame_times = [t for t in self._frame_times if now - t < 5.0] + [now]
-            self.metrics.fps = round(len(self._frame_times) / 5.0, 1)
-            self.metrics.inference_ms = round(inf_ms, 1)
-            self.metrics.tracks_count = len(tracks)
-            self.metrics.tracks = tracks
-            self.metrics.zones = zm
-            self.metrics.status = "online"
+            now = time.monotonic()
+            with self._lock:
+                self._last_frame_mono = now
+                self._raw_frame = frame
+                self._tracks = tracks
+                self._zone_metrics = zm
+                self._frame_times = [t for t in self._frame_times if now - t < 5.0] + [now]
+                self.metrics.fps = round(len(self._frame_times) / 5.0, 1)
+                self.metrics.inference_ms = round(inf_ms, 1)
+                self.metrics.tracks_count = len(tracks)
+                self.metrics.tracks = tracks
+                self.metrics.zones = zm
+                self.metrics.status = "online"
 
     def get_jpeg(self, *, show_boxes: bool = True, blur_faces: bool = False, show_zones: bool = True) -> bytes | None:
         with self._lock:

@@ -1,0 +1,18 @@
+\begin{table}[htbp]
+\centering
+\caption{Controlled ATZRI Mechanistic Ablation Across 10 Synthetic Scenarios ($400$ steps/config; algorithm-coupled regime labels).}
+\label{tab:atzri_ablation}
+\begin{tabular}{lccccccc}
+\toprule
+Config & Sensitivity & Specificity & Precision & F1 & False HIGH & Scenarios & Delay (steps) \\
+\midrule
+A (Occ only) & 0.8592 & 0.9147 & 0.8472 & 0.8531 & 0.0853 & 5/6 & 0.00 \\
+B (Occ+Dens) & 0.8592 & 0.9147 & 0.8472 & 0.8531 & 0.0853 & 5/6 & 0.00 \\
+C (+Motion+Flow) & 0.8592 & 0.9922 & 0.9839 & 0.9173 & 0.0078 & 5/6 & 0.00 \\
+D (+Zone) & 0.6479 & 1.0000 & 1.0000 & 0.7863 & 0.0000 & 4/6 & 1.50 \\
+E (+EMA/P/Hyst) & 0.5704 & 0.9961 & 0.9878 & 0.7232 & 0.0039 & 5/6 & 7.40 \\
+F (+Env, No Atten) & 0.6901 & 0.8760 & 0.7538 & 0.7206 & 0.1240 & 6/6 & 7.33 \\
+G (Complete ATZRI) & 0.6901 & 0.9961 & 0.9899 & 0.8133 & 0.0039 & 6/6 & 7.33 \\
+\bottomrule
+\end{tabular}
+\end{table}

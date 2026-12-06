@@ -1,0 +1,6 @@
+config,backend,num_streams,n_trials,agg_fps_mean,agg_fps_sd,per_cam_fps_mean,per_cam_fps_sd,p50_ms_mean,p95_ms_mean,p99_ms_mean,cpu_pct_mean,peak_rss_mb_max,total_adaptive_skips,total_queue_drops,total_timeouts,max_peak_concurrent,total_starved_cameras,all_cleanup_ok
+pytorch_n1,pytorch,1,5,15.967,1.758,15.967,1.758,61.11,78.51,102.36,60.66,539.48,0,0,0,1,0,True
+pytorch_n2,pytorch,2,5,21.404,2.354,10.702,1.177,92.73,107.09,119.53,64.11,735.18,80,0,0,2,0,True
+pytorch_n4,pytorch,4,5,30.4,3.267,7.6,0.817,129.96,153.15,186.92,84.95,941.64,1062,0,0,4,0,True
+pytorch_n6,pytorch,6,5,30.718,2.384,5.12,0.397,127.92,155.7,172.93,100.0,1108.86,1546,0,0,4,0,True
+onnx_n1,onnx,1,5,5.164,0.249,5.164,0.249,184.45,224.73,240.33,57.55,1051.54,132,0,0,1,0,True

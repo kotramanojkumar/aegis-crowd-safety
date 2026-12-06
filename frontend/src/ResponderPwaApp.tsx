@@ -373,7 +373,7 @@ export function ResponderPwaApp() {
           <div className="flex items-center gap-2.5 text-emerald-400">
             <ShieldAlert className="w-6 h-6" />
             <div>
-              <h1 className="text-base font-bold text-white">CrowdGuard Responder</h1>
+              <h1 className="text-base font-bold text-white">Emergency Response &amp; Dispatch</h1>
               <p className="text-[11px] text-slate-400">Authorized Mobile Field Access</p>
             </div>
           </div>

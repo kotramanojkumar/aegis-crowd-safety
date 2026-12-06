@@ -28,7 +28,7 @@ interface ExitRank {
   recommended: boolean;
 }
 
-export function AnalyticsPanel({ token }: { token: string }) {
+export function AnalyticsPanel({ token, activeVenueId = "" }: { token: string; activeVenueId?: string }) {
   const [peak, setPeak] = useState(0);
   const [totalIncidents, setTotalIncidents] = useState(0);
   const [series, setSeries] = useState<Array<{ occupancy: number }>>([]);
@@ -36,15 +36,17 @@ export function AnalyticsPanel({ token }: { token: string }) {
   const [pred, setPred] = useState<Prediction | null>(null);
   const [exits, setExits] = useState<ExitRank[]>([]);
   const [eventMode, setEventMode] = useState("normal");
+  const [lastUpdated, setLastUpdated] = useState<string>("");
 
   const authHeaders = { Authorization: `Bearer ${token}` };
 
   async function refresh() {
+    const vq = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
     const [oRes, hRes, pRes, eRes, sRes] = await Promise.all([
-      fetch("/api/v1/analytics/overview", { headers: authHeaders }),
-      fetch("/api/v1/analytics/heatmap", { headers: authHeaders }),
-      fetch("/api/v1/analytics/prediction?horizon_min=20", { headers: authHeaders }),
-      fetch("/api/v1/analytics/evacuation", { headers: authHeaders }),
+      fetch(`/api/v1/analytics/overview${vq}`, { headers: authHeaders }),
+      fetch(`/api/v1/analytics/heatmap${vq}`, { headers: authHeaders }),
+      fetch(`/api/v1/analytics/prediction?horizon_min=20${activeVenueId ? `&venue_id=${encodeURIComponent(activeVenueId)}` : ""}`, { headers: authHeaders }),
+      fetch(`/api/v1/analytics/evacuation${vq}`, { headers: authHeaders }),
       fetch("/api/v1/settings", { headers: authHeaders }),
     ]);
     if (oRes.ok) {
@@ -57,11 +59,16 @@ export function AnalyticsPanel({ token }: { token: string }) {
     if (pRes.ok) setPred(await pRes.json());
     if (eRes.ok) setExits((await eRes.json()).exits || []);
     if (sRes.ok) setEventMode((await sRes.json()).event_mode || "normal");
+    setLastUpdated(new Date().toLocaleTimeString());
   }
 
   useEffect(() => {
     refresh();
-  }, [token]);
+    const t = window.setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 30000);
+    return () => window.clearInterval(t);
+  }, [token, activeVenueId]);
 
   async function changeEventMode(mode: string) {
     setEventMode(mode);
@@ -73,7 +80,8 @@ export function AnalyticsPanel({ token }: { token: string }) {
   }
 
   async function downloadExport(fmt: "csv" | "pdf") {
-    const res = await fetch(`/api/v1/exports/${fmt}`, { headers: authHeaders });
+    const vq = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
+    const res = await fetch(`/api/v1/exports/${fmt}${vq}`, { headers: authHeaders });
     if (!res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -102,6 +110,10 @@ export function AnalyticsPanel({ token }: { token: string }) {
           ))}
         </div>
         <div className="flex items-center gap-2 text-xs">
+          {lastUpdated && <span className="text-slate-400 font-mono">Updated: {lastUpdated}</span>}
+          <button onClick={refresh} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 text-slate-200 hover:bg-slate-800">
+            Refresh
+          </button>
           <button onClick={() => downloadExport("csv")} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 text-slate-200 hover:bg-slate-800">
             <Download className="w-3.5 h-3.5" /> Export CSV
           </button>

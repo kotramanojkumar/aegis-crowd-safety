@@ -1,0 +1,143 @@
+{
+    "plotting_plan": [
+        {
+            "figure_id": "fig_cpu_throughput_scaling",
+            "title": "CPU Multi-Stream Throughput",
+            "plot_type": "plot",
+            "data_source": "experimental_log.md",
+            "objective": "Line Chart showing aggregate vs. per-camera FPS scaling across N=1 to N=6 concurrent streams.",
+            "aspect_ratio": "16:9"
+        },
+        {
+            "figure_id": "fig_atzri_ablation_mechanistic",
+            "title": "ATZRI Mechanistic Ablation",
+            "plot_type": "diagram",
+            "data_source": "experimental_log.md",
+            "objective": "Bar Chart comparing sensitivity and specificity across 7 configurations (A-G) demonstrating the contribution of each risk signal.",
+            "aspect_ratio": "4:3"
+        },
+        {
+            "figure_id": "fig_ema_stability_responsiveness",
+            "title": "EMA Smoothing Trade-off",
+            "plot_type": "plot",
+            "data_source": "experimental_log.md",
+            "objective": "Scatter Plot mapping noise attenuation ratio vs. step-rise delay for various alpha parameters.",
+            "aspect_ratio": "3:2"
+        }
+    ],
+    "intro_related_work_plan": {
+        "introduction_strategy": {
+            "hook_hypothesis": "Modern crowd monitoring systems increasingly require deployment on commodity edge hardware without sacrificing privacy or temporal situational awareness.",
+            "problem_gap_hypothesis": "Existing literature prioritizes GPU-heavy density-map estimators or privacy-invasive Re-ID methods, which are computationally infeasible and ethically risky for resource-constrained, multi-camera CPU edge deployments.",
+            "search_directions": [
+                "Find surveys on privacy-preserving edge-based crowd monitoring frameworks.",
+                "Identify foundational papers on resource-efficient multi-object tracking and CPU-bound computer vision.",
+                "Locate literature detailing the computational costs and privacy implications of traditional video-persistence crowd monitoring."
+            ],
+            "citation_candidates": [
+                "Howard2019SearchingMobilenetv3"
+            ]
+        },
+        "related_work_strategy": {
+            "overview": "We classify competing approaches into density estimation, biometric tracking, and privacy-preserving edge systems.",
+            "subsections": [
+                {
+                    "subsection_title": "2.1 Dense Crowd Counting and Estimation",
+                    "methodology_cluster": "Density Map Regression",
+                    "sota_investigation_mission": "Survey recent benchmarks (COCO/CrowdHuman) utilizing CSRNet and distribution matching.",
+                    "limitation_hypothesis": "Density-map approaches typically require high-end GPU resources and fail to account for dynamic, non-congested counterflow or restricted-zone events.",
+                    "limitation_search_queries": [
+                        "computational limitations of CSRNet for CPU deployment",
+                        "fail cases of density estimation in non-congested scenes"
+                    ],
+                    "bridge_to_our_method": "Our method replaces map-based inference with localized motion analysis and ATZRI risk fusion.",
+                    "citation_candidates": []
+                },
+                {
+                    "subsection_title": "2.2 Privacy-Preserving Crowd Monitoring",
+                    "methodology_cluster": "Edge-based Anonymization",
+                    "sota_investigation_mission": "Review state-of-the-art edge privacy papers from ACM EdgeSys and IEEE conferences (2021-2024).",
+                    "limitation_hypothesis": "Current privacy-preserving models often rely on complex encryption or biometric hashing, increasing latency without improving situational responsiveness.",
+                    "limitation_search_queries": [
+                        "privacy-preserving crowd monitoring using Bloom filters limitations",
+                        "latency trade-offs in edge homomorphic encryption for video analysis"
+                    ],
+                    "bridge_to_our_method": "We implement a RAM-only, zero-persistence architectural pattern that avoids biometric data entirely.",
+                    "citation_candidates": []
+                }
+            ]
+        }
+    },
+    "section_plan": [
+        {
+            "section_title": "Abstract",
+            "subsections": [
+                {
+                    "subsection_title": "Summary",
+                    "content_bullets": [
+                        "Introduction of CrowdGuard AI for resource-efficient crowd monitoring.",
+                        "Description of the ATZRI 7+1 risk scoring mechanism.",
+                        "Summary of CPU-bound performance results (15.97\u201330.40 FPS) and mechanistic risk ablation."
+                    ],
+                    "citation_candidates": []
+                }
+            ]
+        },
+        {
+            "section_title": "5. ATZRI Mathematical Formulation",
+            "subsections": [
+                {
+                    "subsection_title": "5.1 Primary Camera Factors",
+                    "content_bullets": [
+                        "Formalize normalized factors (D, O, M, F, Z, E, P).",
+                        "Define the camera risk score R_cam."
+                    ],
+                    "citation_candidates": []
+                },
+                {
+                    "subsection_title": "5.2 Environmental Compounding and Temporal Smoothing",
+                    "content_bullets": [
+                        "Formalize Rothfusz Heat Index compounding.",
+                        "Formalize EMA smoothing with 3-point hysteresis."
+                    ],
+                    "citation_candidates": []
+                }
+            ]
+        },
+        {
+            "section_title": "6. Experimental Methodology",
+            "subsections": [
+                {
+                    "subsection_title": "6.1 Dataset and Benchmarking Setup",
+                    "content_bullets": [
+                        "Describe COCO128 dataset usage.",
+                        "Implementation details for Intel i7-1360P benchmarks.",
+                        "Clarify MOT17 evaluation status (Not Evaluated)."
+                    ],
+                    "citation_candidates": []
+                }
+            ]
+        },
+        {
+            "section_title": "7. Experimental Results",
+            "subsections": [
+                {
+                    "subsection_title": "7.1 CPU Performance and Scalability",
+                    "content_bullets": [
+                        "Present comparative results for PyTorch vs. ONNX.",
+                        "Discuss throughput scaling with adaptive scheduler."
+                    ],
+                    "citation_candidates": []
+                },
+                {
+                    "subsection_title": "7.2 ATZRI Mechanistic Ablation",
+                    "content_bullets": [
+                        "Detail the 10-scenario synthetic evaluation.",
+                        "Quantitative performance across risk configurations A-G."
+                    ],
+                    "citation_candidates": []
+                }
+            ]
+        }
+    ]
+}

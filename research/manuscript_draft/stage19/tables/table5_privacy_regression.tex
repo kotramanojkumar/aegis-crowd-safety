@@ -1,0 +1,18 @@
+\begin{table}[htbp]
+\centering
+\caption{Application-Level Privacy Controls, Benign-Video Validation, and Software Regression Verification.}
+\label{tab:privacy_regression}
+\begin{tabular}{lll}
+\toprule
+Verification Dimension & Method / Scope & Verified Result \\
+\midrule
+Biometric / face recognition imports & Static audit of \texttt{vision/} and \texttt{backend/app/} & 0 biometric or face-ID libraries \\
+Cross-camera Re-ID matching & Worker architecture inspection (\texttt{PersonTracker}) & Camera-scoped ByteTrack IDs only \\
+Runtime camera media persistence & \texttt{data/} filesystem scan \& \texttt{FrameRingBuffer} & 0 new media files; cleared on \texttt{stop()} \\
+Database persistence scope & \texttt{vision\_bridge.py} \& \texttt{models.py} & Aggregate \texttt{OccupancySnapshot} only \\
+Benign-video specificity (Stage 11.3) & 9 non-overlapping $1.0\text{ s}$ windows (2 clips) & 9/9 LOW (1.0000 specificity; 0 FP) \\
+Backend \& system suite (Stage 13.9) & \texttt{pytest tests/backend tests/test\_system.py} & 116 passed, 0 failed \\
+Frontend build \& unit tests & \texttt{tsc -b \&\& vite build}; \texttt{vitest run} & Build passed; 5 passed, 0 failed \\
+\bottomrule
+\end{tabular}
+\end{table}

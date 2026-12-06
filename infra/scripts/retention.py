@@ -1,4 +1,13 @@
-"""Data retention cleanup job: removes alert snapshots/clips older than venue_settings.retention_days."""
+"""Legacy camera-media cleanup utility (retention is NOT a substitute for zero-persistence).
+
+Data categories under CS_MEDIA_DIR:
+- Prohibited camera-media persistence: `snapshots/`, `clips/`, and `uploads/` are no longer
+  written by the application (enforced in code). This script cleans up legacy `snapshots/`
+  and `clips/` artifacts only when explicitly executed by an operator.
+- Permitted floor-plan storage: `floorplans/` (venue configuration assets, preserved).
+- Permitted text/PDF operational documents: `attachments/` (incident .txt/.pdf notes, preserved).
+- Any separately approved operational records are preserved unless explicitly purged.
+"""
 from __future__ import annotations
 
 import time

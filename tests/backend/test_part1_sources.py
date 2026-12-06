@@ -78,7 +78,8 @@ def test_mobile_qr_public_url_diagnostics_and_ws_ingest(authed_client):
         ack = ws.receive_json()
         assert ack["ok"] is True
 
-    dbg = tc.get("/api/v1/debug/pipeline").json()
+    assert tc.get("/api/v1/debug/pipeline").status_code == 401
+    dbg = tc.get("/api/v1/debug/pipeline", headers=headers).json()
     pd = dbg["pairing_diagnostics"]
     assert pd["token_created"] is True
     assert pd["phone_page_opened"] is True

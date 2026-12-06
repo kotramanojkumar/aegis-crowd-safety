@@ -1,0 +1,8 @@
+config,name,tp,fp,tn,fn,sensitivity,specificity,precision,f1,false_high_rate,hazard_scenarios_detected,hazard_scenarios_total,mean_detection_delay_steps,total_level_flips,mean_abs_step_score_delta
+A,Occupancy-only baseline,122,22,236,20,0.8592,0.9147,0.8472,0.8531,0.0853,5,6,0.0,53,2.23
+B,Occupancy + Density,122,22,236,20,0.8592,0.9147,0.8472,0.8531,0.0853,5,6,0.0,63,2.05
+C,B + Motion + Flow,122,2,256,20,0.8592,0.9922,0.9839,0.9173,0.0078,5,6,0.0,14,2.25
+D,C + Zone Sensitivity,92,0,258,50,0.6479,1.0,1.0,0.7863,0.0,4,6,1.5,14,1.76
+E,D + Temporal Persistence/EMA/Hysteresis (No Env),81,1,257,61,0.5704,0.9961,0.9878,0.7232,0.0039,5,6,7.4,17,1.24
+F,E + Environment (No Staleness Attenuation),98,32,226,44,0.6901,0.876,0.7538,0.7206,0.124,6,6,7.33,19,1.36
+G,Complete Production ATZRI (With 0.5x Staleness Attenuation),98,1,257,44,0.6901,0.9961,0.9899,0.8133,0.0039,6,6,7.33,18,1.34

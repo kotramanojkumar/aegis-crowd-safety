@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 
 from . import db as db_mod
 from .models import AdminAccount
-from .rbac import assert_venue_access
-from .routes_auth import get_current_admin
+from .rbac import assert_venue_access, get_effective_permissions, resolve_scoped_camera_ids
+from .routes_auth import ADMIN_DIAGNOSTIC_ROLES, get_current_admin, require_diagnostic_admin
 from .security import decode_token
 from .vision_bridge import (
     get_live_telemetry,
@@ -24,15 +24,21 @@ router = APIRouter(tags=["live-telemetry"])
 
 @router.get("/api/v1/analytics/live")
 def live_analytics(
+    venue_id: str | None = Query(default=None),
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(db_mod.get_db),
 ) -> dict:
-    return get_live_telemetry(db)
+    eff_venue = venue_id or (None if getattr(admin, "role", "") == "super_admin" else getattr(admin, "venue_id", None))
+    cam_ids = resolve_scoped_camera_ids(db, admin, eff_venue)
+    return get_live_telemetry(db, camera_ids=cam_ids)
 
 
 @router.get("/api/v1/debug/pipeline")
-def debug_pipeline(db: Session = Depends(db_mod.get_db)) -> dict:
-    """Public diagnostic endpoint for the /debug page showing each stage of the thin slice."""
+def debug_pipeline(
+    admin: AdminAccount = Depends(require_diagnostic_admin),
+    db: Session = Depends(db_mod.get_db),
+) -> dict:
+    """Authenticated administrator diagnostic endpoint for /debug."""
     return get_pipeline_debug_status(db)
 
 
@@ -74,9 +80,24 @@ async def websocket_live(
     try:
         while True:
             seq += 1
+            try:
+                live_tok = decode_token(token, "access")
+            except Exception:
+                await websocket.close(code=1008)
+                return
             db = db_mod.SessionLocal()
             try:
-                payload = get_live_telemetry(db)
+                fresh_admin = db.query(AdminAccount).filter(AdminAccount.username == live_tok.get("sub")).first()
+                if not fresh_admin or not getattr(fresh_admin, "is_active", True):
+                    await websocket.close(code=1008)
+                    return
+                if eff_venue:
+                    assert_venue_access(db, fresh_admin, eff_venue)
+                cam_ids = resolve_scoped_camera_ids(db, fresh_admin, eff_venue)
+                payload = get_live_telemetry(db, camera_ids=cam_ids)
+            except Exception:
+                await websocket.close(code=1008)
+                return
             finally:
                 db.close()
             await asyncio.wait_for(
@@ -105,14 +126,53 @@ async def websocket_live(
 
 
 @router.websocket("/ws/debug")
-async def websocket_debug(websocket: WebSocket) -> None:
-    """Diagnostic WebSocket for /debug page to verify end-to-end WS push without login."""
+async def websocket_debug(
+    websocket: WebSocket,
+    token: str = Query(default=""),
+) -> None:
+    """Authenticated diagnostic WebSocket for /debug page."""
+    if not token:
+        await websocket.close(code=1008)
+        return
+    try:
+        payload_tok = decode_token(token, "access")
+    except Exception:
+        await websocket.close(code=1008)
+        return
+    db = db_mod.SessionLocal()
+    try:
+        admin = db.query(AdminAccount).filter(AdminAccount.username == payload_tok.get("sub")).first()
+        if (
+            not admin
+            or not getattr(admin, "is_active", True)
+            or getattr(admin, "role", "operator") not in ADMIN_DIAGNOSTIC_ROLES
+            or "system.health.read" not in get_effective_permissions(db, admin)
+        ):
+            await websocket.close(code=1008)
+            return
+    finally:
+        db.close()
+
     await websocket.accept()
     record_ws_client(1)
     try:
         while True:
+            try:
+                dbg_tok = decode_token(token, "access")
+            except Exception:
+                await websocket.close(code=1008)
+                return
             db = db_mod.SessionLocal()
             try:
+                fresh_admin = db.query(AdminAccount).filter(AdminAccount.username == dbg_tok.get("sub")).first()
+                if (
+                    not fresh_admin
+                    or not getattr(fresh_admin, "is_active", True)
+                    or getattr(fresh_admin, "role", "operator") not in ADMIN_DIAGNOSTIC_ROLES
+                    or "system.health.read" not in get_effective_permissions(db, fresh_admin)
+                ):
+                    await websocket.close(code=1008)
+                    return
                 status = get_pipeline_debug_status(db)
             finally:
                 db.close()

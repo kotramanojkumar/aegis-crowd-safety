@@ -1,0 +1,10 @@
+video,window_idx,time_range_s,gt_level,gt_hazard,mean_occ,max_occ,unique_track_ids,mean_atzri_score,max_atzri_score,pred_max_level,pred_hazard_high_crit,pred_elevated_mod_plus
+demo_crowd.mp4,0,0.0-1.0,LOW,False,3.13,4,4,5.54,6.4,LOW,False,False
+demo_crowd.mp4,1,1.0-2.0,LOW,False,3.07,4,4,5.77,6.6,LOW,False,False
+demo_crowd.mp4,2,2.0-3.0,LOW,False,3.0,3,3,5.55,5.7,LOW,False,False
+demo_crowd.mp4,3,3.0-4.0,LOW,False,3.0,3,3,5.55,5.7,LOW,False,False
+crossing_test.mp4,0,0.0-1.0,LOW,False,2.0,2,2,3.51,3.6,LOW,False,False
+crossing_test.mp4,1,1.0-2.0,LOW,False,2.0,2,2,3.6,3.6,LOW,False,False
+crossing_test.mp4,2,2.0-3.0,LOW,False,1.93,2,3,3.49,3.6,LOW,False,False
+crossing_test.mp4,3,3.0-4.0,LOW,False,2.0,2,2,3.6,3.6,LOW,False,False
+crossing_test.mp4,4,4.0-5.0,LOW,False,2.0,2,2,3.6,3.6,LOW,False,False

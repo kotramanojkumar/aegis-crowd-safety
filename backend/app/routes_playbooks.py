@@ -26,6 +26,7 @@ from .models import (
 )
 from .notifications import send_email, send_telegram, send_twilio_sms
 from .playbook_templates import ensure_default_playbooks
+from .rbac import assert_venue_access, get_authorized_venue_ids
 from .routes_auth import get_current_admin
 
 logger = logging.getLogger("crowdsafety.playbooks")
@@ -104,14 +105,11 @@ def _aware(dt: datetime | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def _enforce_venue_access(admin: AdminAccount, venue_id: str | None, *, allow_platform_default: bool = True) -> None:
-    scoped = getattr(admin, "venue_id", None)
-    if not scoped:
-        return
+def _enforce_venue_access(db: Session, admin: AdminAccount, venue_id: str | None, *, allow_platform_default: bool = True) -> None:
     if venue_id is None and allow_platform_default:
         return
-    if venue_id != scoped:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-venue playbook access denied")
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
 
 
 def _forbid_responder(admin: AdminAccount) -> None:
@@ -297,11 +295,16 @@ def list_playbooks(
 ) -> dict:
     ensure_default_playbooks(db)
     query = db.query(ResponsePlaybook)
-    scoped_venue = getattr(admin, "venue_id", None)
-    if scoped_venue:
-        query = query.filter((ResponsePlaybook.venue_id == scoped_venue) | (ResponsePlaybook.venue_id.is_(None)))
-    elif venue_id:
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
         query = query.filter((ResponsePlaybook.venue_id == venue_id) | (ResponsePlaybook.venue_id.is_(None)))
+    else:
+        allowed_venues = get_authorized_venue_ids(db, admin)
+        if allowed_venues is not None:
+            if allowed_venues:
+                query = query.filter((ResponsePlaybook.venue_id.in_(allowed_venues)) | (ResponsePlaybook.venue_id.is_(None)))
+            else:
+                query = query.filter(ResponsePlaybook.venue_id.is_(None))
 
     if category:
         query = query.filter(ResponsePlaybook.incident_category == category)
@@ -320,12 +323,14 @@ def playbook_analytics(
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    scoped_venue = getattr(admin, "venue_id", None)
     q = db.query(PlaybookExecution)
-    if scoped_venue:
-        q = q.filter(PlaybookExecution.venue_id == scoped_venue)
-    elif venue_id:
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
         q = q.filter(PlaybookExecution.venue_id == venue_id)
+    else:
+        allowed_venues = get_authorized_venue_ids(db, admin)
+        if allowed_venues is not None:
+            q = q.filter(PlaybookExecution.venue_id.in_(allowed_venues)) if allowed_venues else q.filter(False)
     executions = q.all()
 
     init_secs: list[float] = []
@@ -407,7 +412,7 @@ def get_playbook(
     pb = db.query(ResponsePlaybook).filter(ResponsePlaybook.id == playbook_id).first()
     if not pb:
         raise HTTPException(status_code=404, detail="Playbook not found")
-    _enforce_venue_access(admin, pb.venue_id, allow_platform_default=True)
+    _enforce_venue_access(db, admin, pb.venue_id, allow_platform_default=True)
     return _serialize_playbook(pb, include_versions=True)
 
 
@@ -419,7 +424,9 @@ def create_playbook(
     db: Session = Depends(get_db),
 ) -> dict:
     _forbid_responder(admin)
-    target_venue = getattr(admin, "venue_id", None) or body.venue_id
+    target_venue = body.venue_id or getattr(admin, "venue_id", None)
+    if target_venue:
+        assert_venue_access(db, admin, target_venue)
     code = (body.code or f"PB-{uuid.uuid4().hex[:6].upper()}").strip().upper()
     if db.query(ResponsePlaybook).filter(ResponsePlaybook.code == code).first():
         raise HTTPException(status_code=409, detail=f"Playbook code '{code}' already exists")
@@ -493,7 +500,7 @@ def update_playbook(
     pb = db.query(ResponsePlaybook).filter(ResponsePlaybook.id == playbook_id).first()
     if not pb:
         raise HTTPException(status_code=404, detail="Playbook not found")
-    _enforce_venue_access(admin, pb.venue_id, allow_platform_default=False if getattr(admin, "venue_id", None) else True)
+    _enforce_venue_access(db, admin, pb.venue_id, allow_platform_default=False if getattr(admin, "venue_id", None) else True)
 
     if body.name is not None:
         pb.name = body.name.strip()
@@ -562,7 +569,7 @@ def activate_playbook(
     pb = db.query(ResponsePlaybook).filter(ResponsePlaybook.id == playbook_id).first()
     if not pb:
         raise HTTPException(status_code=404, detail="Playbook not found")
-    _enforce_venue_access(admin, pb.venue_id, allow_platform_default=False if getattr(admin, "venue_id", None) else True)
+    _enforce_venue_access(db, admin, pb.venue_id, allow_platform_default=False if getattr(admin, "venue_id", None) else True)
     pb.is_active = True
     pb.updated_at = datetime.now(timezone.utc)
     db.add(PlaybookAuditEvent(playbook_id=pb.id, venue_id=pb.venue_id, event_type="playbook_activated", actor_label=admin.username, actor_role=getattr(admin, "role", "admin"), detail=f"Activated {pb.code}"))
@@ -583,7 +590,7 @@ def deactivate_playbook(
     pb = db.query(ResponsePlaybook).filter(ResponsePlaybook.id == playbook_id).first()
     if not pb:
         raise HTTPException(status_code=404, detail="Playbook not found")
-    _enforce_venue_access(admin, pb.venue_id, allow_platform_default=False if getattr(admin, "venue_id", None) else True)
+    _enforce_venue_access(db, admin, pb.venue_id, allow_platform_default=False if getattr(admin, "venue_id", None) else True)
     pb.is_active = False
     pb.updated_at = datetime.now(timezone.utc)
     db.add(PlaybookAuditEvent(playbook_id=pb.id, venue_id=pb.venue_id, event_type="playbook_deactivated", actor_label=admin.username, actor_role=getattr(admin, "role", "admin"), detail=f"Deactivated {pb.code}"))
@@ -602,7 +609,7 @@ def recommend_playbook_for_incident(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue_access(admin, inc.venue_id, allow_platform_default=True)
+    _enforce_venue_access(db, admin, inc.venue_id, allow_platform_default=True)
 
     pb = _recommend_playbook_for_incident(db, inc)
     executions = db.query(PlaybookExecution).filter(PlaybookExecution.incident_id == inc.id).order_by(PlaybookExecution.initiated_at.desc()).all()
@@ -622,7 +629,7 @@ def list_incident_executions(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue_access(admin, inc.venue_id, allow_platform_default=True)
+    _enforce_venue_access(db, admin, inc.venue_id, allow_platform_default=True)
     executions = db.query(PlaybookExecution).filter(PlaybookExecution.incident_id == inc.id).order_by(PlaybookExecution.initiated_at.desc()).all()
     return {"items": [_serialize_execution(db, e) for e in executions]}
 
@@ -639,7 +646,7 @@ def start_playbook_execution(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue_access(admin, inc.venue_id, allow_platform_default=True)
+    _enforce_venue_access(db, admin, inc.venue_id, allow_platform_default=True)
 
     active_dup = (
         db.query(PlaybookExecution)
@@ -653,7 +660,7 @@ def start_playbook_execution(
         pb = db.query(ResponsePlaybook).filter(ResponsePlaybook.id == body.playbook_id).first()
         if not pb or not pb.is_active:
             raise HTTPException(status_code=404, detail="Active playbook not found")
-        _enforce_venue_access(admin, pb.venue_id, allow_platform_default=True)
+        _enforce_venue_access(db, admin, pb.venue_id, allow_platform_default=True)
     else:
         pb = _recommend_playbook_for_incident(db, inc)
         if not pb:
@@ -733,7 +740,7 @@ def update_action_execution(
     exe = db.query(PlaybookExecution).filter(PlaybookExecution.id == execution_id).first()
     if not exe:
         raise HTTPException(status_code=404, detail="Playbook execution not found")
-    _enforce_venue_access(admin, exe.venue_id, allow_platform_default=True)
+    _enforce_venue_access(db, admin, exe.venue_id, allow_platform_default=True)
     _check_exec_version(exe, body.expected_version)
 
     act = (
@@ -814,7 +821,7 @@ def approve_action_execution(
     exe = db.query(PlaybookExecution).filter(PlaybookExecution.id == execution_id).first()
     if not exe:
         raise HTTPException(status_code=404, detail="Playbook execution not found")
-    _enforce_venue_access(admin, exe.venue_id, allow_platform_default=True)
+    _enforce_venue_access(db, admin, exe.venue_id, allow_platform_default=True)
     _check_exec_version(exe, body.expected_version)
 
     act = (
@@ -871,7 +878,7 @@ def escalate_playbook_execution(
     exe = db.query(PlaybookExecution).filter(PlaybookExecution.id == execution_id).first()
     if not exe:
         raise HTTPException(status_code=404, detail="Playbook execution not found")
-    _enforce_venue_access(admin, exe.venue_id, allow_platform_default=True)
+    _enforce_venue_access(db, admin, exe.venue_id, allow_platform_default=True)
     _check_exec_version(exe, body.expected_version)
 
     now = datetime.now(timezone.utc)

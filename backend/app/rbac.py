@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 
 from .models import (
     AdminAccount,
+    Camera,
+    CameraGroup,
     Organization,
     OrganizationMembership,
     Permission,
@@ -142,8 +144,10 @@ def get_authorized_org_ids(db: Session, admin: AdminAccount) -> set[str] | None:
     org_ids: set[str] = set()
     if getattr(admin, "organization_id", None):
         org_ids.add(admin.organization_id)
-    for m in db.query(OrganizationMembership).filter(OrganizationMembership.user_id == admin.id, OrganizationMembership.is_active.is_(True)).all():
-        org_ids.add(m.organization_id)
+    admin_id = getattr(admin, "id", None)
+    if admin_id:
+        for m in db.query(OrganizationMembership).filter(OrganizationMembership.user_id == admin_id, OrganizationMembership.is_active.is_(True)).all():
+            org_ids.add(m.organization_id)
     return org_ids
 
 
@@ -153,8 +157,10 @@ def get_authorized_venue_ids(db: Session, admin: AdminAccount) -> set[str] | Non
     venue_ids: set[str] = set()
     if getattr(admin, "venue_id", None):
         venue_ids.add(admin.venue_id)
-    for m in db.query(VenueMembership).filter(VenueMembership.user_id == admin.id, VenueMembership.is_active.is_(True)).all():
-        venue_ids.add(m.venue_id)
+    admin_id = getattr(admin, "id", None)
+    if admin_id:
+        for m in db.query(VenueMembership).filter(VenueMembership.user_id == admin_id, VenueMembership.is_active.is_(True)).all():
+            venue_ids.add(m.venue_id)
     # Org admins inherit all venues in their authorized organizations
     org_ids = get_authorized_org_ids(db, admin)
     if org_ids and getattr(admin, "role", "") == "org_admin":
@@ -169,6 +175,125 @@ def assert_venue_access(db: Session, admin: AdminAccount, venue_id: str | None) 
     allowed = get_authorized_venue_ids(db, admin)
     if allowed is not None and venue_id not in allowed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-venue access denied")
+
+
+def resolve_scoped_camera_ids(
+    db: Session,
+    admin: AdminAccount,
+    requested_venue_id: str | None = None,
+) -> set[str] | None:
+    """Return authorized camera IDs for a user/venue, or None for unrestricted super_admin."""
+    if requested_venue_id:
+        assert_venue_access(db, admin, requested_venue_id)
+        gids = [g.id for g in db.query(CameraGroup).filter(CameraGroup.venue_id == requested_venue_id).all()]
+        if not gids:
+            return set()
+        return {c.id for c in db.query(Camera).filter(Camera.group_id.in_(gids)).all()}
+
+    allowed_venues = get_authorized_venue_ids(db, admin)
+    if allowed_venues is None:
+        return None
+    if not allowed_venues:
+        return set()
+    gids = [g.id for g in db.query(CameraGroup).filter(CameraGroup.venue_id.in_(allowed_venues)).all()]
+    if not gids:
+        return set()
+    return {c.id for c in db.query(Camera).filter(Camera.group_id.in_(gids)).all()}
+
+
+def assert_camera_access(db: Session, admin: AdminAccount, camera_id: str) -> None:
+    allowed = resolve_scoped_camera_ids(db, admin, None)
+    if allowed is not None and camera_id not in allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-venue camera access denied")
+
+
+def _target_user_org_ids(db: Session, user: AdminAccount) -> set[str]:
+    org_ids: set[str] = set()
+    if getattr(user, "organization_id", None):
+        org_ids.add(user.organization_id)
+    if getattr(user, "venue_id", None):
+        v = db.query(Venue).filter(Venue.id == user.venue_id).first()
+        if v and v.organization_id:
+            org_ids.add(v.organization_id)
+    for m in db.query(OrganizationMembership).filter(OrganizationMembership.user_id == user.id, OrganizationMembership.is_active.is_(True)).all():
+        org_ids.add(m.organization_id)
+    return org_ids
+
+
+def _target_user_venue_ids(db: Session, user: AdminAccount) -> set[str]:
+    v_ids: set[str] = set()
+    if getattr(user, "venue_id", None):
+        v_ids.add(user.venue_id)
+    for m in db.query(VenueMembership).filter(VenueMembership.user_id == user.id, VenueMembership.is_active.is_(True)).all():
+        v_ids.add(m.venue_id)
+    return v_ids
+
+
+def filter_visible_users(db: Session, actor: AdminAccount, users: list[AdminAccount]) -> list[AdminAccount]:
+    require_permission(db, actor, "users.read")
+    actor_role = getattr(actor, "role", "operator")
+    if actor_role == "super_admin":
+        return users
+    if actor_role == "org_admin":
+        org_ids = get_authorized_org_ids(db, actor) or set()
+        return [
+            u for u in users
+            if getattr(u, "role", "") != "super_admin"
+            and bool(_target_user_org_ids(db, u) & org_ids)
+        ]
+    allowed_venues = get_authorized_venue_ids(db, actor) or set()
+    return [
+        u for u in users
+        if getattr(u, "role", "") not in {"super_admin", "org_admin"}
+        and bool(_target_user_venue_ids(db, u) & allowed_venues)
+    ]
+
+
+def assert_user_management_access(
+    db: Session,
+    actor: AdminAccount,
+    target: AdminAccount,
+    new_role: str | None = None,
+) -> None:
+    require_permission(db, actor, "users.manage")
+    actor_role = getattr(actor, "role", "operator")
+    target_role = getattr(target, "role", "operator")
+
+    if new_role is not None:
+        if target.id == actor.id and new_role != actor_role:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify your own role")
+        if new_role == "super_admin" and actor_role != "super_admin":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only Super Admin can assign super_admin role")
+        if new_role == "org_admin" and actor_role not in {"super_admin", "org_admin"}:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient privileges to assign org_admin role")
+
+    if actor_role == "super_admin":
+        if new_role is not None and new_role not in DEFAULT_ROLE_PERMISSIONS:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Unknown role: {new_role}")
+        return
+
+    if target_role == "super_admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only Super Admin can modify a Super Admin account")
+
+    if actor_role == "org_admin":
+        org_ids = get_authorized_org_ids(db, actor) or set()
+        if not (_target_user_org_ids(db, target) & org_ids):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-organization user management denied")
+        if new_role is not None and new_role not in DEFAULT_ROLE_PERMISSIONS:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Unknown role: {new_role}")
+        return
+
+    if actor_role == "venue_admin":
+        if target_role == "org_admin":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Venue Admin cannot modify an Organization Admin")
+        allowed_venues = get_authorized_venue_ids(db, actor) or set()
+        if not (_target_user_venue_ids(db, target) & allowed_venues):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-venue user management denied")
+        if new_role is not None and new_role not in DEFAULT_ROLE_PERMISSIONS:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Unknown role: {new_role}")
+        return
+
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required to manage users")
 
 
 def resolve_effective_config(db: Session, venue_id: str | None) -> dict:

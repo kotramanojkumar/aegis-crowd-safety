@@ -4,17 +4,23 @@ import {
   ArrowRight,
   BarChart3,
   Bell,
+  Building2,
   Camera,
   Check,
   ChevronDown,
   Cpu,
+  Database,
   EyeOff,
+  FileText,
+  Gauge,
   Layers,
   Lock,
   Menu,
   Radio,
+  Server,
   Shield,
   ShieldAlert,
+  Smartphone,
   Users,
   Video,
   X,
@@ -36,141 +42,164 @@ interface LandingPageProps {
 
 const MEGA_MENU_ITEMS = [
   {
-    title: "Live Monitoring",
-    desc: "Webcam, USB, RTSP/ONVIF, HTTP & 3 GB video/photo ingest",
+    title: "Live & Mobile Ingest",
+    desc: "Webcam, USB, RTSP, HTTP/IP, Phone Pairing (/connect) & Local File Streams",
     icon: <Camera className="w-4 h-4 text-white" />,
     target: "#workflow",
   },
   {
     title: "Zones & Tripwires",
-    desc: "Polygonal restricted zones & directional IN/OUT counting",
+    desc: "Polygonal restricted/danger zones & directional IN/OUT counting",
     icon: <Layers className="w-4 h-4 text-white" />,
     target: "#workflow",
   },
   {
-    title: "ATZRI Risk Engine",
-    desc: "7-factor adaptive temporal scoring with hysteresis",
+    title: "ATZRI 7+1 & Predictive AI",
+    desc: "7 camera signals + weather/AQI, counterflow & 1–5 min trend forecast",
     icon: <Activity className="w-4 h-4 text-white" />,
-    target: "#tech-suite",
+    target: "#atzri-intelligence",
   },
   {
-    title: "Incidents & Alerts",
-    desc: "Threshold alerts, WebAudio chimes & incident lifecycle",
-    icon: <ShieldAlert className="w-4 h-4 text-white" />,
-    target: "#tech-suite",
+    title: "Zero-Persistence Privacy",
+    desc: "In-memory RAM processing, zero disk video/snapshots & optional blur",
+    icon: <EyeOff className="w-4 h-4 text-white" />,
+    target: "#privacy-security",
   },
   {
-    title: "Responder Dispatch",
-    desc: "One-time token links for field responder contacts",
+    title: "Multi-Venue RBAC & Security",
+    desc: "Org/venue isolation, 9 roles, TOTP 2FA & encrypted camera URIs",
+    icon: <Building2 className="w-4 h-4 text-white" />,
+    target: "#privacy-security",
+  },
+  {
+    title: "Playbooks & Responder PWA",
+    desc: "P1–P4 alert triage, incident lifecycle, playbooks & mobile dispatch",
     icon: <Users className="w-4 h-4 text-white" />,
     target: "#workflow",
-  },
-  {
-    title: "Analytics & Exports",
-    desc: "Occupancy trends, evacuation ranking & PDF/CSV reports",
-    icon: <BarChart3 className="w-4 h-4 text-white" />,
-    target: "#stats",
   },
 ];
 
 const WORKFLOW_TABS = [
   {
     num: "01",
-    label: "Camera Ingest",
-    title: "Connect any camera or video source",
-    body: "Stream built-in webcams, USB secondary cameras, RTSP/ONVIF feeds, HTTP webcams, or uploaded videos (up to 3 GB, 4 hours) and photos. Streams start automatically and show OFFLINE if disconnected.",
+    label: "Camera & Mobile Ingest",
+    title: "Connect fixed cameras, video files, or paired mobile phones",
+    body: "Ingest built-in webcams, USB secondary cameras, RTSP/IP feeds, HTTP webcams, paired phone browser cameras (/connect via QR/token), or local server-side video/photo streams (persistent media uploads are disabled). Workers isolate per-camera state and surface explicit OFFLINE or DEGRADED status on disconnect.",
     image: "/images/workflow/01-ingest.jpg",
   },
   {
     num: "02",
-    label: "Anonymous Tracking",
-    title: "Count people without facial recognition",
-    body: "Local person detection and temporary multi-object tracking measure occupancy and movement with zero facial recognition, zero biometric databases, and optional face blur on live streams.",
+    label: "Anonymous Vision",
+    title: "YOLOv8n + ByteTrack without facial recognition",
+    body: "Local CPU inference (PyTorch or ONNX Runtime) detects people and assigns temporary camera-scoped ByteTrack IDs. Zero facial recognition, zero biometric templates, zero cross-camera identity matching, and optional live face blurring on MJPEG streams.",
     image: "/images/workflow/02-tracking.jpg",
   },
   {
     num: "03",
     label: "Zones & Tripwires",
-    title: "Map entrances, restricted areas & exits",
-    body: "Draw polygon zones with configured capacities and directional IN/OUT tripwires per camera. Track entry/exit counts and detect restricted-zone or danger-zone occupancy.",
+    title: "Map entrances, restricted areas & directional flow",
+    body: "Draw polygon zones (normal, entry/exit, restricted, danger) with calibrated capacities and area (m²), plus directional IN/OUT tripwires per camera. Compute real-time occupancy, density (p/m²), counterflow vectors, and stationary accumulation.",
     image: "/images/workflow/03-zones.jpg",
   },
   {
     num: "04",
-    label: "ATZRI Scoring",
-    title: "Adaptive temporal risk beyond raw headcount",
-    body: "ATZRI evaluates density, occupancy, movement intensity, flow inconsistency, restricted/danger-zone activity, exit conditions, and temporal persistence with EMA smoothing and hysteresis.",
+    label: "ATZRI & Predictive AI",
+    title: "7+1 temporal risk scoring & short-horizon trend forecasting",
+    body: "ATZRI fuses density, occupancy, movement intensity, flow inconsistency, zone violations, exit congestion, and temporal persistence with a bounded environmental stress score (Heat Index, US AQI, WMO weather), EMA smoothing, 3-point hysteresis, and 1–5 min heuristic trend bands.",
     image: "/images/workflow/04-atzri.jpg",
   },
   {
     num: "05",
-    label: "Alert & Incident",
-    title: "Turn verified surges into tracked incidents",
-    body: "Overcrowding and rule-based alerts trigger Control Room notifications, audio chimes, and ring-buffered snapshots, and can be converted into tracked incidents with PDF exports.",
+    label: "Alerts & Playbooks",
+    title: "P1–P4 prioritized alerts & automated response playbooks",
+    body: "Rule-based thresholds, counterflow spikes, and restricted-zone intrusions trigger deduplicated P1–P4 prioritized alerts, WebSocket push updates, audio chimes, and guided Response Playbooks that escalate into tracked incidents.",
     image: "/images/workflow/05-alerts.jpg",
   },
   {
     num: "06",
     label: "Responder Dispatch",
-    title: "Coordinate field teams with one-time links",
-    body: "Responders are managed as contacts and receive unique one-time token URLs (/respond/{token}) to view incident details and update their status without needing a full account.",
+    title: "Coordinate field teams via Responder PWA & one-time links",
+    body: "Dispatch field responders using either the mobile-ready Responder PWA or unique one-time token URLs (/respond/{token}) to review incident context, acknowledge assignments, update field status, and close incidents with full audit trails.",
     image: "/images/workflow/06-dispatch.jpg",
   },
 ];
 
 const TECH_SUITE = [
   {
-    title: "ATZRI Temporal Engine",
-    desc: "Evaluates 7 normalized safety signals over sliding time windows with EMA smoothing, persistence checks, and hysteresis bands.",
+    title: "ATZRI 7+1 Temporal Engine",
+    desc: "Evaluates 7 normalized camera indicators plus bounded environmental stress (Heat Index, AQI, weather) with EMA smoothing and 3-point hysteresis.",
     icon: <Cpu className="w-7 h-7 text-white" />,
   },
   {
-    title: "Privacy-First Vision",
-    desc: "Runs local person detection and anonymous temporary tracking IDs with optional face blurring and zero biometric storage.",
+    title: "Zero-Persistence Privacy",
+    desc: "In-memory 60-frame ring buffer only—zero disk snapshots, zero recorded video clips, zero biometric databases, and optional live face blurring.",
     icon: <EyeOff className="w-7 h-7 text-white" />,
   },
   {
-    title: "Multi-Source Streaming",
-    desc: "Supports Built-in Webcam, USB Secondary, HTTP/IP, RTSP/ONVIF streams, and uploaded video/photo analysis in one wall.",
-    icon: <Video className="w-7 h-7 text-white" />,
+    title: "Multi-Source & Mobile Pairing",
+    desc: "Unified wall for Built-in Webcam, USB Secondary, HTTP/IP, RTSP streams, Phone Browser Cameras (/connect), and local video/photo streams.",
+    icon: <Smartphone className="w-7 h-7 text-white" />,
   },
   {
-    title: "Per-Zone Optical Flow",
-    desc: "Isolates motion magnitude and directional variance inside each polygon zone to detect flow inconsistency.",
+    title: "Flow & Predictive Intelligence",
+    desc: "Per-zone optical flow detects counterflow and bottlenecks even below capacity, paired with 1–5 min trend forecasts, anomaly flags, and evacuation ranking.",
     icon: <Radio className="w-7 h-7 text-white" />,
   },
   {
-    title: "Incident & Dispatch",
-    desc: "Manages the incident lifecycle from creation to closure with PDF exports and one-time responder coordination links.",
+    title: "Playbooks & P1–P4 Triage",
+    desc: "Prioritizes alerts from P1 to P4 using severity, ATZRI level, zone type, escalation state, and responder availability, with structured Response Playbooks.",
     icon: <Bell className="w-7 h-7 text-white" />,
   },
   {
-    title: "Local-First Security",
-    desc: "Password hashing, JWT + HttpOnly refresh cookies, login rate limiting, URI credential redaction, and audit logging.",
+    title: "Responder PWA & Token Links",
+    desc: "Manage responder teams, skills, and availability; dispatch via Responder PWA or frictionless one-time /respond/{token} coordination links.",
+    icon: <Users className="w-7 h-7 text-white" />,
+  },
+  {
+    title: "Multi-Venue RBAC Isolation",
+    desc: "Organization and venue scoping across 9 default RBAC roles (super_admin, org_admin, venue_admin, ops_manager, operator, responder, etc.) with IDOR/BOLA guards.",
+    icon: <Building2 className="w-7 h-7 text-white" />,
+  },
+  {
+    title: "Bounded Adaptive Scheduler",
+    desc: "Priority-aware FIFO inference scheduler with anti-starvation aging, strict concurrency caps, and separated adaptive-skip vs dropped-frame telemetry.",
+    icon: <Gauge className="w-7 h-7 text-white" />,
+  },
+  {
+    title: "Analytics & Local-First Security",
+    desc: "Persistent aggregate OccupancySnapshots, PDF/CSV exports, Argon2 hashing, JWT + HttpOnly cookies, TOTP 2FA, and Fernet-encrypted camera URIs.",
     icon: <Lock className="w-7 h-7 text-white" />,
   },
 ];
 
 const FAQS = [
   {
-    q: "Does CrowdGuard AI use facial recognition or store personal identities?",
-    a: "No. CrowdGuard AI uses anonymous person detection and temporary tracking IDs strictly for occupancy, flow, and zone-risk calculation. No facial recognition or biometric database is used, and optional face blurring can be enabled on live MJPEG streams.",
+    q: "Does the system use facial recognition or store camera video on disk?",
+    a: "No. The system uses YOLOv8n person detection and temporary camera-scoped ByteTrack IDs strictly in RAM (via a bounded 60-frame ring buffer) for occupancy, flow, and ATZRI risk calculation. No facial recognition, no biometric database, and no persistent camera snapshots or video clips are saved to disk. Only aggregate OccupancySnapshot counts are stored for historical analytics.",
   },
   {
     q: "How is ATZRI different from a simple people-counter threshold?",
-    a: "A raw headcount cannot distinguish 30 people walking calmly in a lobby from 30 people packed near an emergency exit. ATZRI combines density, occupancy percentage, movement intensity, flow inconsistency, restricted/danger-zone activity, exit conditions, and temporal persistence with hysteresis.",
+    a: "A raw headcount cannot distinguish 30 people walking calmly in an open concourse from 30 people packed in counterflow near an exit. ATZRI combines seven camera risk signals (density, occupancy, movement intensity, flow inconsistency, restricted/danger-zone intrusion, exit congestion, and temporal persistence) plus a bounded environmental contribution (Heat Index, US AQI, severe weather) with EMA smoothing and hysteresis.",
   },
   {
-    q: "What happens if a camera disconnects or a feed drops?",
-    a: "A disconnected camera is never treated as an empty safe crowd. Camera cards show OFFLINE when disconnected, ATZRI attenuates update rate when reliability is low, and /api/v1/health exposes explicit states including CAMERA OFFLINE and DEGRADED DETECTION.",
+    q: "What happens if a camera disconnects, stalls, or CPU load spikes?",
+    a: "Disconnected cameras are never treated as empty safe zones. Workers transition to OFFLINE/DEGRADED, reset stale tracking state, and attenuate ATZRI update rates on low reliability. Under heavy multi-camera load, the Bounded Adaptive Scheduler enforces strict concurrency limits with priority-aware aging and reports adaptive_skipped_frames separately from capture failures or overflow drops in System Health.",
   },
   {
-    q: "Which camera and media sources are supported?",
-    a: "Live Monitoring supports Built-in Webcam, USB Secondary Camera, HTTP/IP Webcam, RTSP/ONVIF streams, and Uploaded Video (up to 3 GB and 4 hours) or Photo files.",
+    q: "Which camera sources and mobile devices are supported?",
+    a: "The system supports Built-in Webcams, USB Secondary Cameras, HTTP/IP Webcams, RTSP streams, Local/Sample Video or Photo paths (persistent media uploads are disabled for privacy), and Mobile Phone Browser Cameras paired via QR/token at /connect over HTTPS/WebSockets.",
+  },
+  {
+    q: "Does the system support multiple venues, organizations, and user roles?",
+    a: "Yes. Organizations and Venues isolate cameras, zones, alerts, incidents, responders, and analytics. Nine default RBAC roles (super_admin, org_admin, venue_admin, ops_manager, security_supervisor, operator, technical_operator, medical_responder, responder) enforce backend authorization, alongside TOTP 2FA, Argon2 password hashing, and Fernet encryption for stored camera credentials.",
+  },
+  {
+    q: "Can it run on standard CPU hardware without an NVIDIA CUDA GPU?",
+    a: "Yes. The entire vision pipeline runs on standard CPU hardware using PyTorch or ONNX Runtime (CPUExecutionProvider). In single-stream CPU benchmarks on Intel Core i7-1360P (640x360), YOLOv8n-ONNX + ByteTrack achieved 31.2 FPS (32.06 ms mean latency) and PyTorch + ByteTrack achieved 26.75 FPS, while 4-camera sustained CPU operation maintained 17.0–17.8 aggregate FPS with zero unintended drops.",
   },
   {
     q: "How do field responders receive and update incident dispatches?",
-    a: "Responders are registered as contacts rather than full system users. When dispatched to an incident, they receive a unique one-time token link (/respond/{token}) to view incident details and update their response status.",
+    a: "Field responders can use the dedicated Responder PWA (with mobile layout, incident queue, status updates, and venue scoping) or receive unique one-time coordination token links (/respond/{token}) without requiring a full administrator account.",
   },
 ];
 
@@ -207,15 +236,23 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
         }`}
       >
         <div className="max-w-[1280px] mx-auto px-4 sm:px-8 h-[72px] flex items-center justify-between gap-4">
-          <a href="#top" className="flex items-center gap-2.5 shrink-0">
+          <a href="#top" className="flex items-center gap-3 shrink-0">
             <img
-              src="/images/crowdguard-logo-wide.png"
-              alt="CrowdGuard AI"
-              className="h-11 w-auto rounded-[10px] object-contain"
+              src="/images/system-emblem.svg"
+              alt="AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System"
+              className="h-10 w-10 rounded-[10px] object-contain shrink-0"
             />
+            <div className="hidden sm:block leading-tight">
+              <div className="text-[13px] font-bold tracking-tight">
+                AI-Powered Crowd Monitoring
+              </div>
+              <div className={`text-[11px] font-medium ${scrolled ? "text-slate-500" : "text-slate-300"}`}>
+                Risk Assessment &amp; Emergency Response
+              </div>
+            </div>
           </a>
 
-          <nav className="hidden lg:flex items-center gap-7 text-[15px] font-medium">
+          <nav className="hidden lg:flex items-center gap-6 text-[14px] font-medium">
             <div
               className="relative"
               onMouseEnter={() => setMegaOpen(true)}
@@ -231,7 +268,7 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
               </button>
 
               {megaOpen && (
-                <div className="absolute left-1/2 -translate-x-1/2 top-full pt-2 w-[720px]">
+                <div className="absolute left-0 top-full pt-2 w-[680px] max-w-[calc(100vw-2rem)]">
                   <div className="rounded-[15px] bg-white text-[#0f212d] border border-[#e3e3e3] shadow-2xl p-6 grid grid-cols-3 gap-4">
                     {MEGA_MENU_ITEMS.map((item) => (
                       <button
@@ -255,13 +292,22 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
             </div>
 
             <button type="button" onClick={() => scrollTo("#stats")} className="hover:text-[#df2f2f] transition-colors">
-              Impact
+              Overview
+            </button>
+            <button type="button" onClick={() => scrollTo("#atzri-intelligence")} className="hover:text-[#df2f2f] transition-colors">
+              ATZRI &amp; AI
             </button>
             <button type="button" onClick={() => scrollTo("#workflow")} className="hover:text-[#df2f2f] transition-colors">
               Workflow
             </button>
             <button type="button" onClick={() => scrollTo("#tech-suite")} className="hover:text-[#df2f2f] transition-colors">
-              Tech Suite
+              Capabilities
+            </button>
+            <button type="button" onClick={() => scrollTo("#privacy-security")} className="hover:text-[#df2f2f] transition-colors">
+              Privacy &amp; Security
+            </button>
+            <button type="button" onClick={() => scrollTo("#deployment")} className="hover:text-[#df2f2f] transition-colors">
+              Stack
             </button>
             <button type="button" onClick={() => scrollTo("#faq")} className="hover:text-[#df2f2f] transition-colors">
               FAQ
@@ -302,15 +348,24 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
         </div>
 
         {mobileMenuOpen && (
-          <div className="lg:hidden bg-[#131d2b] text-white border-t border-[#24494d] px-4 py-4 space-y-3">
+          <div className="lg:hidden bg-[#131d2b] text-white border-t border-[#24494d] px-4 py-4 space-y-2.5">
             <button type="button" onClick={() => scrollTo("#stats")} className="block w-full text-left py-1.5 text-sm">
-              Impact Stats
+              Platform Overview
+            </button>
+            <button type="button" onClick={() => scrollTo("#atzri-intelligence")} className="block w-full text-left py-1.5 text-sm">
+              ATZRI 7+1 &amp; Predictive AI
             </button>
             <button type="button" onClick={() => scrollTo("#workflow")} className="block w-full text-left py-1.5 text-sm">
-              Workflow
+              End-to-End Workflow
             </button>
             <button type="button" onClick={() => scrollTo("#tech-suite")} className="block w-full text-left py-1.5 text-sm">
-              Tech Suite
+              Capabilities Suite
+            </button>
+            <button type="button" onClick={() => scrollTo("#privacy-security")} className="block w-full text-left py-1.5 text-sm">
+              Privacy &amp; Security
+            </button>
+            <button type="button" onClick={() => scrollTo("#deployment")} className="block w-full text-left py-1.5 text-sm">
+              Sources &amp; Tech Stack
             </button>
             <button type="button" onClick={() => scrollTo("#faq")} className="block w-full text-left py-1.5 text-sm">
               FAQ
@@ -340,7 +395,7 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
       {/* Hero Section with 4 Floating Corner Badges */}
       <section id="top" className="relative bg-[#0f212d] text-white overflow-hidden py-24 sm:py-32 px-4 sm:px-8">
         <img
-          src="/images/crowdguard-emblem.jpg"
+          src="/images/system-emblem.svg"
           alt=""
           aria-hidden="true"
           className="absolute inset-0 w-full h-full object-cover object-center opacity-25"
@@ -358,8 +413,8 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
             <Shield className="w-4 h-4" />
           </span>
           <div className="text-left">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#70aa26]">Privacy First</div>
-            <div className="text-[12px] text-white/90">Zero Facial Recognition</div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#70aa26]">Zero-Persistence Privacy</div>
+            <div className="text-[12px] text-white/90">No Biometrics · No Disk Video</div>
           </div>
         </div>
 
@@ -371,8 +426,8 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
             <Activity className="w-4 h-4" />
           </span>
           <div className="text-left">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#df2f2f]">ATZRI Engine</div>
-            <div className="text-[12px] text-white/90">7-Factor Temporal Risk</div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#df2f2f]">ATZRI 7+1 &amp; AI</div>
+            <div className="text-[12px] text-white/90">Flow · Env · Trend Forecast</div>
           </div>
         </div>
 
@@ -384,8 +439,8 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
             <Camera className="w-4 h-4" />
           </span>
           <div className="text-left">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#70aa26]">Multi-Source</div>
-            <div className="text-[12px] text-white/90">Webcam · USB · RTSP · Video</div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#70aa26]">6 Ingest Modes</div>
+            <div className="text-[12px] text-white/90">Webcam · USB · RTSP · Mobile · File</div>
           </div>
         </div>
 
@@ -406,8 +461,8 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
 
         <div className="relative z-10 max-w-3xl mx-auto text-center space-y-6 wow-fade-up">
           <span className="inline-flex items-center gap-2 rounded-[50px] border border-[#24494d] bg-[#131d2b]/90 px-4 py-1.5 text-[12px] font-semibold tracking-wider uppercase text-[#70aa26]">
-            <span className="w-2 h-2 rounded-full bg-[#70aa26]" />
-            Real-Time Crowd Intelligence &amp; Emergency Response
+            <span className="w-2 h-2 rounded-full bg-[#70aa26] shrink-0" />
+            AI-Powered, Privacy-Preserving Crowd Monitoring &amp; Risk Assessment
           </span>
 
           <h1 className="text-[36px] sm:text-[50px] font-black leading-[1.08] tracking-[-0.8px] text-white">
@@ -415,8 +470,8 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
           </h1>
 
           <h5 className="text-[16px] sm:text-[18px] font-normal leading-[1.67] text-slate-300 max-w-2xl mx-auto">
-            CrowdGuard AI fuses multi-camera occupancy, directional tripwires, and Adaptive Temporal Zone-Risk
-            Intelligence (ATZRI) in a local Control Room.
+            An AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System
+            unifying YOLOv8n + ByteTrack vision, ATZRI 7+1 scoring, multi-venue RBAC, and Responder PWA dispatch.
           </h5>
 
           <div className="pt-2 flex flex-wrap items-center justify-center gap-4">
@@ -441,7 +496,7 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
         </div>
       </section>
 
-      {/* Bento Impact Stats (Verified Project Metrics) */}
+      {/* Bento Impact Stats & Control Room Overview */}
       <section id="stats" className="bg-white py-20 px-4 sm:px-8 border-b border-[#e3e3e3]">
         <div className="max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-6">
@@ -450,31 +505,35 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
                 System Architecture
               </span>
               <h2 className="text-[34px] font-semibold text-[#0f212d] mt-1 leading-tight">
-                Built for Real-Time Control Rooms
+                Complete Situational Awareness in One Control Room
               </h2>
+              <p className="text-[15px] text-slate-600 mt-3 leading-relaxed">
+                Monitor multi-venue camera walls, polygon zones, tripwire crossings, ATZRI risk breakdowns, active
+                incidents, response playbooks, and live worker health without storing raw video or facial biometrics.
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-5">
               {[
                 {
-                  val: "33/33",
-                  label: "Passing Pytest Cases",
-                  icon: <Check className="w-10 h-10 text-[#70aa26]" />,
-                },
-                {
-                  val: "7",
-                  label: "ATZRI Risk Factors",
+                  val: "7+1",
+                  label: "ATZRI Camera & Env Signals",
                   icon: <Activity className="w-10 h-10 text-[#df2f2f]" />,
                 },
                 {
-                  val: "5",
-                  label: "Camera Source Types",
+                  val: "6",
+                  label: "Camera & Mobile Ingest Modes",
                   icon: <Camera className="w-10 h-10 text-[#70aa26]" />,
                 },
                 {
                   val: "0",
-                  label: "Face Biometrics Stored",
+                  label: "Biometrics or Disk Video Saved",
                   icon: <EyeOff className="w-10 h-10 text-[#df2f2f]" />,
+                },
+                {
+                  val: "9",
+                  label: "Default RBAC Roles & Venue Scope",
+                  icon: <Building2 className="w-10 h-10 text-[#70aa26]" />,
                 },
               ].map((s) => (
                 <div key={s.label} className="group corp-card p-6 border border-[#e3e3e3]">
@@ -490,9 +549,66 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
             <div className="rounded-[15px] overflow-hidden border border-[#e3e3e3] shadow-[0_12px_24px_-10px_rgba(0,0,0,0.5)]">
               <img
                 src="/images/control-room-overview.png"
-                alt="CrowdGuard AI Control Room live overview"
+                alt="AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System Control Room"
+                loading="lazy"
                 className="w-full h-auto block object-cover"
               />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ATZRI 7+1 & AI Crowd Intelligence Deep Dive */}
+      <section id="atzri-intelligence" className="bg-[#0f212d] text-white py-20 px-4 sm:px-8 border-b border-[#24494d]">
+        <div className="max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 order-2 lg:order-1">
+            <div className="rounded-[15px] overflow-hidden border border-[#24494d] shadow-2xl bg-[#131d2b]">
+              <img
+                src="/images/atzri-multi-signal.jpg"
+                alt="ATZRI 7+1 multi-signal risk engine and predictive horizon"
+                loading="lazy"
+                className="w-full h-auto block object-cover"
+              />
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 order-1 lg:order-2 space-y-5">
+            <span className="text-[12px] font-bold uppercase tracking-widest text-[#70aa26]">
+              Adaptive Risk &amp; Predictive Intelligence
+            </span>
+            <h2 className="text-[34px] font-semibold text-white leading-tight">
+              ATZRI 7+1 Risk Engine &amp; Per-Zone Flow Analytics
+            </h2>
+            <p className="text-[15px] text-slate-300 leading-relaxed">
+              Raw occupancy counts miss dangerous crowd dynamics. This platform combines YOLOv8n (PyTorch or ONNX
+              Runtime) and ByteTrack with per-zone optical flow and environmental telemetry to explain{" "}
+              <span className="text-white font-semibold">why</span> risk is rising.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
+              {[
+                {
+                  title: "7 Normalized Vision Signals",
+                  text: "Density (wD), Occupancy (wO), Movement Intensity (wM), Flow Inconsistency (wF), Restricted/Danger Intrusion (wZ), Exit Congestion (wE), Persistence (wP).",
+                },
+                {
+                  title: "Non-Double-Counted Env Risk",
+                  text: "Fuses Heat Index / Apparent Temp, US AQI, and WMO severe weather; stale data is attenuated (0.5x) and missing data never dilutes camera risk.",
+                },
+                {
+                  title: "Flow, Anomaly & Evacuation",
+                  text: "Detects sub-capacity counterflow, stationary accumulation, congestion bottlenecks, and ranks zones for evacuation priority.",
+                },
+                {
+                  title: "1–5 Min Heuristic Forecast",
+                  text: "Requires >=5 observations before issuing 1, 3, and 5 min trend forecasts with a residual-RMSE heuristic uncertainty band and early warnings.",
+                },
+              ].map((card) => (
+                <div key={card.title} className="rounded-[12px] bg-[#131d2b] border border-[#24494d] p-4">
+                  <div className="text-[14px] font-bold text-[#70aa26]">{card.title}</div>
+                  <p className="text-[13px] text-slate-300 mt-1.5 leading-relaxed">{card.text}</p>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -506,7 +622,7 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
               End-to-End Pipeline
             </span>
             <h2 className="text-[34px] font-semibold text-[#0f212d] mt-1">
-              From Video Ingest to Responder Dispatch
+              From Multi-Source Ingest to Field Responder Dispatch
             </h2>
           </div>
 
@@ -516,13 +632,13 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
                 key={t.num}
                 type="button"
                 onClick={() => setActiveTab(idx)}
-                className={`pb-4 text-center text-[14px] font-semibold transition-all border-b-[3px] ${
+                className={`pb-4 text-center text-[13px] font-semibold transition-all border-b-[3px] px-2 ${
                   activeTab === idx
                     ? "border-[#70aa26] text-[#0f212d]"
                     : "border-transparent text-slate-500 hover:text-[#0f212d]"
                 }`}
               >
-                <span className="text-[11px] font-bold text-[#70aa26] mr-1.5">{t.num}</span>
+                <span className="text-[11px] font-bold text-[#70aa26] mr-1">{t.num}</span>
                 {t.label}
               </button>
             ))}
@@ -585,16 +701,20 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
         </div>
       </section>
 
-      {/* Tech Suite Grid */}
+      {/* Complete Capabilities Suite (9 Cards) */}
       <section id="tech-suite" className="bg-white py-24 px-4 sm:px-8 border-b border-[#e3e3e3]">
         <div className="max-w-[1280px] mx-auto">
           <div className="text-center max-w-2xl mx-auto mb-16">
             <span className="text-[12px] font-bold uppercase tracking-widest text-[#70aa26]">
-              Core Capabilities
+              Everything Included
             </span>
             <h2 className="text-[34px] font-semibold text-[#0f212d] mt-1">
-              CrowdGuard AI Technology Suite
+              Platform Technology Suite
             </h2>
+            <p className="text-[15px] text-slate-600 mt-2">
+              Nine integrated subsystems spanning computer vision, risk scoring, emergency dispatch, multi-venue RBAC,
+              and system observability.
+            </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-14 pt-4">
@@ -607,9 +727,155 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
                   {item.icon}
                 </div>
                 <h4 className="text-[20px] font-bold text-[#0f212d] mb-3">{item.title}</h4>
-                <p className="text-[16px] leading-[1.6] text-slate-600 line-clamp-3">{item.desc}</p>
+                <p className="text-[15px] leading-[1.6] text-slate-600">{item.desc}</p>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Privacy & Enterprise Multi-Venue Security */}
+      <section id="privacy-security" className="bg-[#f7f7f7] py-20 px-4 sm:px-8 border-b border-[#e3e3e3]">
+        <div className="max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 space-y-6">
+            <div>
+              <span className="text-[12px] font-bold uppercase tracking-widest text-[#df2f2f]">
+                Privacy &amp; Access Control
+              </span>
+              <h2 className="text-[34px] font-semibold text-[#0f212d] mt-1 leading-tight">
+                Zero-Persistence Privacy &amp; Multi-Venue Isolation
+              </h2>
+              <p className="text-[15px] text-slate-600 mt-2 leading-relaxed">
+                Designed from the ground up so surveillance video never hits disk and organizations stay strictly isolated.
+              </p>
+            </div>
+
+            <div className="space-y-4">
+              <div className="bg-white rounded-[15px] border border-[#e3e3e3] p-6 space-y-2.5">
+                <div className="flex items-center gap-2.5 text-[#0f212d] font-bold text-[17px]">
+                  <EyeOff className="w-5 h-5 text-[#70aa26]" />
+                  <span>Zero-Persistence Camera Pipeline</span>
+                </div>
+                <ul className="text-[14px] text-slate-600 space-y-1.5 list-disc pl-5">
+                  <li>Frames exist only in a bounded 60-frame RAM ring buffer during active processing.</li>
+                  <li>Zero <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">cv2.imwrite</code> or disk clip/snapshot storage; legacy media upload/retrieval endpoints reject requests.</li>
+                  <li>Anonymous camera-scoped ByteTrack IDs with optional live MJPEG face blurring.</li>
+                  <li>Historical analytics store aggregate <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">OccupancySnapshot</code> counts only.</li>
+                </ul>
+              </div>
+
+              <div className="bg-white rounded-[15px] border border-[#e3e3e3] p-6 space-y-2.5">
+                <div className="flex items-center gap-2.5 text-[#0f212d] font-bold text-[17px]">
+                  <Lock className="w-5 h-5 text-[#df2f2f]" />
+                  <span>RBAC, Multi-Tenancy &amp; Credential Protection</span>
+                </div>
+                <ul className="text-[14px] text-slate-600 space-y-1.5 list-disc pl-5">
+                  <li>9 default RBAC roles (<code className="text-xs bg-slate-100 px-1 py-0.5 rounded">super_admin</code>, <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">org_admin</code>, <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">venue_admin</code>, <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">ops_manager</code>, <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">operator</code>, <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">responder</code>, etc.) with backend IDOR/BOLA guards.</li>
+                  <li>Argon2 password hashing, PyJWT HS256 + HttpOnly refresh cookies, login rate limiting, and TOTP 2FA.</li>
+                  <li>Fernet-encrypted camera URIs in SQLite WAL; redacted credentials in API responses and logs.</li>
+                  <li>Authenticated WebSocket <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">/ws/live</code> with per-tick token &amp; venue-access verification.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6">
+            <div className="rounded-[15px] overflow-hidden border border-[#e3e3e3] shadow-[0_12px_24px_-10px_rgba(0,0,0,0.35)] bg-[#0f212d]">
+              <img
+                src="/images/privacy-architecture.jpg"
+                alt="Zero-persistence RAM-only privacy architecture"
+                loading="lazy"
+                className="w-full h-auto block object-cover"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Supported Sources, Tech Stack & Verified CPU Performance */}
+      <section id="deployment" className="bg-white py-20 px-4 sm:px-8 border-b border-[#e3e3e3]">
+        <div className="max-w-[1280px] mx-auto">
+          <div className="text-center max-w-2xl mx-auto mb-12">
+            <span className="text-[12px] font-bold uppercase tracking-widest text-[#70aa26]">
+              Architecture &amp; Benchmarks
+            </span>
+            <h2 className="text-[34px] font-semibold text-[#0f212d] mt-1">
+              Supported Sources, Stack &amp; CPU Performance
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="corp-card border border-[#e3e3e3] p-7 space-y-3">
+              <div className="w-11 h-11 rounded-xl bg-[#0f212d] text-white flex items-center justify-center">
+                <Video className="w-5 h-5" />
+              </div>
+              <h3 className="text-[19px] font-bold text-[#0f212d]">Video &amp; Camera Sources</h3>
+              <ul className="text-[14px] text-slate-600 space-y-1.5">
+                <li>• Built-in &amp; USB Secondary Webcams (DirectShow / V4L2)</li>
+                <li>• RTSP &amp; HTTP/IP Network Cameras</li>
+                <li>• Mobile Phone Browser Cameras (<code className="text-xs bg-slate-100 px-1 rounded">/connect</code>)</li>
+                <li>• Local / Sample Video &amp; Photo Streams (uploads disabled)</li>
+                <li>• Per-camera bounding box, zone &amp; blur MJPEG streams</li>
+              </ul>
+            </div>
+
+            <div className="corp-card border border-[#e3e3e3] p-7 space-y-3">
+              <div className="w-11 h-11 rounded-xl bg-[#0f212d] text-white flex items-center justify-center">
+                <Server className="w-5 h-5" />
+              </div>
+              <h3 className="text-[19px] font-bold text-[#0f212d]">Core Technology Stack</h3>
+              <ul className="text-[14px] text-slate-600 space-y-1.5">
+                <li>• <strong>Backend:</strong> Python, FastAPI, SQLAlchemy 2, SQLite WAL</li>
+                <li>• <strong>Frontend:</strong> React 19, TypeScript, Vite 6, Tailwind CSS</li>
+                <li>• <strong>Vision &amp; AI:</strong> OpenCV, Ultralytics YOLOv8n, ByteTrack (live)</li>
+                <li>• <strong>Runtimes:</strong> PyTorch CPU &amp; ONNX Runtime (CPUExecutionProvider)</li>
+                <li>• <strong>Realtime &amp; Exports:</strong> WebSockets, ReportLab PDF, CSV</li>
+              </ul>
+            </div>
+
+            <div className="corp-card border border-[#e3e3e3] p-7 space-y-3">
+              <div className="w-11 h-11 rounded-xl bg-[#0f212d] text-white flex items-center justify-center">
+                <Database className="w-5 h-5" />
+              </div>
+              <h3 className="text-[19px] font-bold text-[#0f212d]">Measured CPU Benchmarks</h3>
+              <ul className="text-[14px] text-slate-600 space-y-1.5">
+                <li>• <strong>ONNX + ByteTrack (45f sample):</strong> 31.2 FPS (32.1 ms mean)</li>
+                <li>• <strong>PyTorch + ByteTrack (45f sample):</strong> 26.8 FPS (37.4 ms mean)</li>
+                <li>• <strong>4-Cam Sustained (3 min):</strong> 17.0–17.8 agg FPS, 0 drops</li>
+                <li>• <strong>Bounded Scheduler:</strong> Priority-aware FIFO + anti-starvation</li>
+                <li>• <strong>Health Telemetry:</strong> Separated skips vs drops &amp; timeouts</li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="mt-8 rounded-[15px] bg-[#0f212d] text-white p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-[#70aa26] text-xs font-bold uppercase tracking-wider">
+                <FileText className="w-4 h-4" />
+                <span>Responder Operations &amp; Diagnostics</span>
+              </div>
+              <h3 className="text-[20px] font-bold">Ready to inspect live telemetry or configure your venue?</h3>
+              <p className="text-[14px] text-slate-300">
+                Sign in to the Control Room, pair a mobile camera at <code className="text-white">/connect</code>, or
+                check system diagnostics at <code className="text-white">/debug</code>.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3 shrink-0">
+              <a
+                href="/connect"
+                className="corp-pill-btn border border-white/30 hover:border-[#70aa26] text-white px-5 py-2.5 text-[14px] font-semibold transition-colors"
+              >
+                Pair Mobile Camera
+              </a>
+              <button
+                type="button"
+                onClick={onOpenLogin}
+                className="corp-pill-btn bg-[#df2f2f] hover:bg-[#c82323] text-white px-6 py-2.5 text-[14px] font-semibold inline-flex items-center gap-2 transition-colors"
+              >
+                <span>{isSetup ? "Initialize Control Room" : "Open Control Room"}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -660,13 +926,16 @@ export function LandingPage({ isSetup, publicHealth, onOpenLogin, onOpenRegister
         </div>
       </section>
 
-      {/* Clean Navy Footer (Real Project Info Only) */}
+      {/* Clean Navy Footer */}
       <footer className="bg-[#0f212d] text-white py-10 px-4 sm:px-8 border-t border-[#24494d]">
         <div className="max-w-[1280px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[13px] text-slate-400">
-          <div>
-            <span className="font-semibold text-white">CrowdGuard AI</span> · Privacy-Aware Crowd Monitoring &amp; ATZRI Risk Intelligence
+          <div className="font-semibold text-white">
+            AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
+            <a href="/connect" className="hover:text-white transition-colors">
+              Mobile Pairing
+            </a>
             <a href="/debug" className="hover:text-white transition-colors">
               Diagnostics
             </a>

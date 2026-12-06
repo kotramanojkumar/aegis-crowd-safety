@@ -1,0 +1,16 @@
+\begin{table}[htbp]
+\centering
+\caption{Isolated EMA and Hysteresis Stability--Responsiveness Simulation ($20 \to 80$ step, $+3$/step ramp, $80 \to 20$ recovery, $48.0 \pm 3.5$ noise).}
+\label{tab:ema_sim}
+\begin{tabular}{lccccc}
+\toprule
+$\alpha$ & Step to HIGH & Step to CRIT & Recovery (HIGH / LOW) & Noise SD Ratio & Flips (Hyst / No-Hyst) \\
+\midrule
+0.20 & 3 & 11 & 3 / 15 & 0.303 & 0 / 0 \\
+0.35 (Prod) & 1 & 5 & 1 / 8 & 0.450 & 1 / 5 \\
+0.50 & 0 & 3 & 1 / 4 & 0.583 & 7 / 7 \\
+0.70 & 0 & 2 & 0 / 2 & 0.748 & 13 / 17 \\
+1.00 (Raw) & 0 & 0 & 0 / 0 & 1.002 & 19 / 25 \\
+\bottomrule
+\end{tabular}
+\end{table}

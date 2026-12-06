@@ -18,7 +18,7 @@ interface PipelineDebug {
   };
 }
 
-export function DebugPage() {
+export function DebugPage({ token }: { token: string }) {
   const [data, setData] = useState<PipelineDebug | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [wsError, setWsError] = useState("");
@@ -26,13 +26,19 @@ export function DebugPage() {
   const [lastRxAt, setLastRxAt] = useState("");
 
   useEffect(() => {
-    fetch("/api/v1/debug/pipeline")
-      .then((r) => r.json())
+    fetch("/api/v1/debug/pipeline", {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => {
+        if (r.status === 403) throw new Error("Administrator privileges required (HTTP 403)");
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((d: PipelineDebug) => setData(d))
       .catch((e) => setWsError(String(e)));
 
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${window.location.host}/ws/debug`);
+    const ws = new WebSocket(`${proto}://${window.location.host}/ws/debug?token=${encodeURIComponent(token)}`);
     ws.onopen = () => {
       setWsConnected(true);
       setWsError("");
@@ -101,7 +107,7 @@ export function DebugPage() {
           <div className="flex items-center gap-3">
             <Activity className="w-6 h-6 text-emerald-400" />
             <div>
-              <h1 className="text-xl font-semibold text-white">CrowdSafety Pipeline Debug</h1>
+              <h1 className="text-xl font-semibold text-white">Crowd Monitoring Pipeline Debug</h1>
               <p className="text-xs text-slate-400">End-to-end thin slice: source &gt; vision &gt; bus &gt; backend &gt; WebSocket &gt; browser</p>
             </div>
           </div>

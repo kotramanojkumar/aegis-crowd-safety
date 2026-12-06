@@ -73,12 +73,12 @@ const CATEGORIES = [
 
 const ROLES = ["operator", "supervisor", "security", "medical", "technical"];
 
-export function PlaybooksPanel({ token }: { token: string }) {
+export function PlaybooksPanel({ token, activeVenueId = "" }: { token: string; activeVenueId?: string }) {
   const [playbooks, setPlaybooks] = useState<PlaybookItem[]>([]);
   const [analytics, setAnalytics] = useState<PlaybookAnalytics | null>(null);
   const [venues, setVenues] = useState<VenueOption[]>([]);
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [venueFilter, setVenueFilter] = useState("");
+  const [venueFilter, setVenueFilter] = useState(activeVenueId);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showEditor, setShowEditor] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");

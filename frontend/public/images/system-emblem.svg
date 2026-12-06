@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System Logo">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="45%" r="60%">
+      <stop offset="0%" stop-color="#18384a"/>
+      <stop offset="100%" stop-color="#0b1622"/>
+    </radialGradient>
+    <linearGradient id="shieldStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#70aa26"/>
+      <stop offset="100%" stop-color="#22c55e"/>
+    </linearGradient>
+    <linearGradient id="shieldFill" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#173447" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0f212d" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="personMain" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Control-Room Container -->
+  <rect width="512" height="512" rx="108" fill="url(#bgGlow)"/>
+  <rect x="14" y="14" width="484" height="484" rx="96" fill="none" stroke="#24494d" stroke-width="3"/>
+
+  <!-- Subtle Telemetry Grid -->
+  <g stroke="#1e3a4c" stroke-width="1.5" opacity="0.55">
+    <line x1="96" y1="64" x2="96" y2="448"/>
+    <line x1="256" y1="48" x2="256" y2="464"/>
+    <line x1="416" y1="64" x2="416" y2="448"/>
+    <line x1="64" y1="140" x2="448" y2="140"/>
+    <line x1="48" y1="256" x2="464" y2="256"/>
+    <line x1="64" y1="372" x2="448" y2="372"/>
+  </g>
+
+  <!-- Radar Scan Arc -->
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="10 12" opacity="0.35"/>
+  <path d="M 122 152 A 176 176 0 0 1 390 152" fill="none" stroke="#70aa26" stroke-width="6" stroke-linecap="round" opacity="0.85"/>
+
+  <!-- Protective Privacy Shield -->
+  <path d="M256 78 L398 134 V246 C398 338 336 408 256 436 C176 408 114 338 114 246 V134 Z"
+        fill="url(#shieldFill)" stroke="url(#shieldStroke)" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M256 102 L376 150 V244 C376 322 324 382 256 408 C188 382 136 322 136 244 V150 Z"
+        fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-opacity="0.35"/>
+
+  <!-- Anonymous Crowd Silhouettes (No Biometrics / No Faces) -->
+  <!-- Left Person -->
+  <circle cx="192" cy="224" r="20" fill="#7dd3fc" opacity="0.9"/>
+  <path d="M156 300 C156 268 172 252 192 252 C212 252 224 268 224 300 Z" fill="#38bdf8" opacity="0.82"/>
+
+  <!-- Right Person -->
+  <circle cx="320" cy="224" r="20" fill="#86efac" opacity="0.9"/>
+  <path d="M288 300 C288 268 300 252 320 252 C340 252 356 268 356 300 Z" fill="#70aa26" opacity="0.85"/>
+
+  <!-- Center Primary Person -->
+  <circle cx="256" cy="202" r="26" fill="url(#personMain)"/>
+  <path d="M204 316 C204 274 226 248 256 248 C286 248 308 274 308 316 Z" fill="url(#personMain)"/>
+
+  <!-- Privacy Zone / Horizon Telemetry Line -->
+  <path d="M154 334 H358" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" opacity="0.75"/>
+  <path d="M186 354 H326" stroke="#70aa26" stroke-width="4" stroke-linecap="round" opacity="0.75"/>
+
+  <!-- Emergency Response Pulse Node -->
+  <circle cx="372" cy="144" r="24" fill="#df2f2f" fill-opacity="0.22"/>
+  <circle cx="372" cy="144" r="12" fill="#df2f2f" stroke="#ffffff" stroke-width="3"/>
+</svg>

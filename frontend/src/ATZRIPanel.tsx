@@ -23,7 +23,7 @@ export interface ATZRIZoneTelemetry {
   reliability?: number;
 }
 
-export function ATZRIPanel({ live, token }: { live: LiveTelemetry | null; token?: string }) {
+export function ATZRIPanel({ live, token, activeVenueId = "" }: { live: LiveTelemetry | null; token?: string; activeVenueId?: string }) {
   const zones = (live?.zones || []) as ATZRIZoneTelemetry[];
   const [modelsSummary, setModelsSummary] = useState<{ cpu_percent: number; process_ram_mb: number; models: Array<{ model_id: string; version: string; runtime: string; status: string; mean_latency_ms: number; p95_latency_ms: number }> } | null>(null);
   const [zoneIntel, setZoneIntel] = useState<Array<{
@@ -33,34 +33,74 @@ export function ATZRIPanel({ live, token }: { live: LiveTelemetry | null; token?
     anomaly: { anomaly_detected: boolean; anomaly_score: number; anomaly_type: string; verification?: { decision: string } | null };
     atzri_v2: { score: number; level: string; confidence: number; camera_quality: string; predictive_boost: number; anomaly_boost: number };
   }>>([]);
+  const [intelError, setIntelError] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
 
-  async function loadAiIntel() {
+  async function loadAiIntel(signal?: AbortSignal) {
     if (!token) return;
     const h = { Authorization: `Bearer ${token}` };
-    const [mRes, zRes] = await Promise.all([
-      fetch("/api/v1/ai/models", { headers: h }),
-      fetch("/api/v1/ai/zones/intelligence", { headers: h }),
-    ]);
-    if (mRes.ok) setModelsSummary(await mRes.json());
-    if (zRes.ok) setZoneIntel((await zRes.json()).zones || []);
+    const vq = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
+    try {
+      const [mRes, zRes] = await Promise.all([
+        fetch("/api/v1/ai/models", { headers: h, signal }),
+        fetch(`/api/v1/ai/zones/intelligence${vq}`, { headers: h, signal }),
+      ]);
+      if (!mRes.ok || !zRes.ok) {
+        setIntelError("Predictive AI intelligence unavailable");
+        return;
+      }
+      setModelsSummary(await mRes.json());
+      setZoneIntel((await zRes.json()).zones || []);
+      setIntelError(null);
+      setLastUpdatedAt(new Date().toISOString());
+    } catch (err) {
+      if ((err as { name?: string })?.name !== "AbortError") {
+        setIntelError("Unable to reach predictive AI service");
+      }
+    }
   }
 
   useEffect(() => {
-    loadAiIntel();
-  }, [token, zones.length]);
+    const controller = new AbortController();
+    loadAiIntel(controller.signal);
+    const id = window.setInterval(() => {
+      if (!document.hidden) loadAiIntel(controller.signal);
+    }, 5000);
+    return () => {
+      controller.abort();
+      clearInterval(id);
+    };
+  }, [token, activeVenueId]);
 
   async function verifyAnomaly(zoneId: string, decision: "confirmed" | "dismissed") {
     if (!token) return;
-    await fetch(`/api/v1/ai/anomalies/${zoneId}/verify`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ decision, note: `Operator ${decision} from ATZRI AI panel` }),
-    });
-    await loadAiIntel();
+    try {
+      const res = await fetch(`/api/v1/ai/anomalies/${zoneId}/verify`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, note: `Operator ${decision} from ATZRI AI panel` }),
+      });
+      if (!res.ok) {
+        setIntelError(`Failed to ${decision} anomaly (HTTP ${res.status})`);
+        return;
+      }
+      await loadAiIntel();
+    } catch {
+      setIntelError("Network error while verifying anomaly");
+    }
   }
 
   return (
     <div className="space-y-6">
+      {(intelError || lastUpdatedAt) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-1">
+          {intelError ? (
+            <span className="text-rose-400">{intelError}</span>
+          ) : (
+            <span className="text-slate-400">Predictive intelligence refreshed: {new Date(lastUpdatedAt!).toLocaleTimeString()}</span>
+          )}
+        </div>
+      )}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
         <div className="flex items-center gap-2">
           <BrainCircuit className="w-5 h-5 text-sky-400" />

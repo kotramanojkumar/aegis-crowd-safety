@@ -29,6 +29,7 @@ from .models import (
     ResponderZoneAssignment,
 )
 from .notifications import dispatch_to_responder
+from .rbac import assert_venue_access, get_authorized_venue_ids
 from .routes_auth import get_current_admin
 
 router = APIRouter(tags=["responders"])
@@ -200,10 +201,9 @@ def _aware(dt: datetime | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def _enforce_venue(admin: AdminAccount, venue_id: str | None) -> None:
-    scoped = getattr(admin, "venue_id", None)
-    if scoped and venue_id and venue_id != scoped:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-venue responder access denied")
+def _enforce_venue(db: Session, admin: AdminAccount, venue_id: str | None) -> None:
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
 
 
 def _forbid_responder_role(admin: AdminAccount) -> None:
@@ -379,11 +379,13 @@ def list_responders(
 ) -> dict:
     ensure_default_teams_and_skills(db)
     query = db.query(Responder)
-    scoped_venue = getattr(admin, "venue_id", None)
-    if scoped_venue:
-        query = query.filter(Responder.venue_id == scoped_venue)
-    elif venue_id:
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
         query = query.filter(Responder.venue_id == venue_id)
+    else:
+        allowed_venues = get_authorized_venue_ids(db, admin)
+        if allowed_venues is not None:
+            query = query.filter(Responder.venue_id.in_(allowed_venues)) if allowed_venues else query.filter(False)
 
     if team:
         query = query.filter(Responder.team == team)
@@ -409,7 +411,9 @@ def create_responder(
     db: Session = Depends(get_db),
 ) -> dict:
     _forbid_responder_role(admin)
-    target_venue = getattr(admin, "venue_id", None) or body.venue_id
+    target_venue = body.venue_id or getattr(admin, "venue_id", None)
+    if target_venue:
+        assert_venue_access(db, admin, target_venue)
     avail_status = body.availability_status if body.available else "unavailable"
     r = Responder(
         name=body.name.strip(),
@@ -455,7 +459,7 @@ def update_responder(
     r = db.query(Responder).filter(Responder.id == responder_id).first()
     if not r:
         raise HTTPException(status_code=404, detail="Responder not found")
-    _enforce_venue(admin, r.venue_id)
+    _enforce_venue(db, admin, r.venue_id)
     for k, v in body.model_dump(exclude_none=True).items():
         setattr(r, k, v)
     if body.account_status == "inactive":
@@ -479,7 +483,7 @@ def update_responder_availability(
     r = db.query(Responder).filter(Responder.id == responder_id).first()
     if not r:
         raise HTTPException(status_code=404, detail="Responder not found")
-    _enforce_venue(admin, r.venue_id)
+    _enforce_venue(db, admin, r.venue_id)
     prev = r.availability_status or "available"
     r.availability_status = body.availability_status
     r.available = body.availability_status == "available" and r.account_status == "active"
@@ -519,7 +523,7 @@ def assign_or_checkin_zone(
     r = db.query(Responder).filter(Responder.id == responder_id).first()
     if not r:
         raise HTTPException(status_code=404, detail="Responder not found")
-    _enforce_venue(admin, r.venue_id)
+    _enforce_venue(db, admin, r.venue_id)
 
     now = datetime.now(timezone.utc)
     r.current_zone_id = body.zone_id.strip()
@@ -565,7 +569,7 @@ def delete_responder(
     r = db.query(Responder).filter(Responder.id == responder_id).first()
     if not r:
         raise HTTPException(status_code=404, detail="Responder not found")
-    _enforce_venue(admin, r.venue_id)
+    _enforce_venue(db, admin, r.venue_id)
     db.delete(r)
     db.commit()
 
@@ -580,7 +584,7 @@ def recommend_responders(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue(admin, inc.venue_id)
+    _enforce_venue(db, admin, inc.venue_id)
 
     target_zone = body.zone_id or inc.zone_id
     req_role = body.required_role
@@ -592,9 +596,15 @@ def recommend_responders(
             req_role = act.responsible_role
 
     q = db.query(Responder).filter(Responder.account_status == "active")
-    scoped_venue = getattr(admin, "venue_id", None) or inc.venue_id
-    if scoped_venue:
-        q = q.filter((Responder.venue_id == scoped_venue) | (Responder.venue_id.is_(None)))
+    if inc.venue_id:
+        q = q.filter((Responder.venue_id == inc.venue_id) | (Responder.venue_id.is_(None)))
+    else:
+        allowed_venues = get_authorized_venue_ids(db, admin)
+        if allowed_venues is not None:
+            if allowed_venues:
+                q = q.filter((Responder.venue_id.in_(allowed_venues)) | (Responder.venue_id.is_(None)))
+            else:
+                q = q.filter(Responder.venue_id.is_(None))
     candidates = q.all()
 
     total_weight = max(1.0, body.availability_weight + body.skill_weight + body.role_weight + body.zone_weight + body.workload_weight)
@@ -679,11 +689,13 @@ def list_dispatches(
     db: Session = Depends(get_db),
 ) -> dict:
     query = db.query(DispatchAssignment)
-    scoped_venue = getattr(admin, "venue_id", None)
-    if scoped_venue:
-        query = query.filter(DispatchAssignment.venue_id == scoped_venue)
-    elif venue_id:
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
         query = query.filter(DispatchAssignment.venue_id == venue_id)
+    else:
+        allowed_venues = get_authorized_venue_ids(db, admin)
+        if allowed_venues is not None:
+            query = query.filter(DispatchAssignment.venue_id.in_(allowed_venues)) if allowed_venues else query.filter(False)
     if incident_id:
         query = query.filter(DispatchAssignment.incident_id == incident_id)
     if responder_id:
@@ -700,15 +712,21 @@ def dispatch_analytics(
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    scoped_venue = getattr(admin, "venue_id", None)
     r_q = db.query(Responder)
     a_q = db.query(DispatchAssignment)
-    if scoped_venue:
-        r_q = r_q.filter(Responder.venue_id == scoped_venue)
-        a_q = a_q.filter(DispatchAssignment.venue_id == scoped_venue)
-    elif venue_id:
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
         r_q = r_q.filter(Responder.venue_id == venue_id)
         a_q = a_q.filter(DispatchAssignment.venue_id == venue_id)
+    else:
+        allowed_venues = get_authorized_venue_ids(db, admin)
+        if allowed_venues is not None:
+            if allowed_venues:
+                r_q = r_q.filter(Responder.venue_id.in_(allowed_venues))
+                a_q = a_q.filter(DispatchAssignment.venue_id.in_(allowed_venues))
+            else:
+                r_q = r_q.filter(False)
+                a_q = a_q.filter(False)
 
     responders = r_q.all()
     assignments = a_q.all()
@@ -834,8 +852,8 @@ def create_dispatch_assignment(
     if not resp:
         raise HTTPException(status_code=404, detail="Responder not found")
 
-    _enforce_venue(admin, inc.venue_id)
-    _enforce_venue(admin, resp.venue_id)
+    _enforce_venue(db, admin, inc.venue_id)
+    _enforce_venue(db, admin, resp.venue_id)
     if inc.venue_id and resp.venue_id and inc.venue_id != resp.venue_id:
         raise HTTPException(status_code=403, detail="Cannot dispatch responder from another venue")
 
@@ -930,7 +948,7 @@ def transition_dispatch_assignment(
     a = db.query(DispatchAssignment).filter(DispatchAssignment.id == assignment_id).first()
     if not a:
         raise HTTPException(status_code=404, detail="Dispatch assignment not found")
-    _enforce_venue(admin, a.venue_id)
+    _enforce_venue(db, admin, a.venue_id)
     if body.expected_version is not None and a.version != body.expected_version:
         raise HTTPException(status_code=409, detail=f"Concurrent assignment conflict (expected v{body.expected_version}, current v{a.version})")
 
@@ -988,7 +1006,7 @@ def reassign_dispatch(
     old = db.query(DispatchAssignment).filter(DispatchAssignment.id == assignment_id).first()
     if not old:
         raise HTTPException(status_code=404, detail="Dispatch assignment not found")
-    _enforce_venue(admin, old.venue_id)
+    _enforce_venue(db, admin, old.venue_id)
     if body.expected_version is not None and old.version != body.expected_version:
         raise HTTPException(status_code=409, detail="Concurrent assignment conflict")
     if old.status in ("completed", "cancelled", "reassigned"):
@@ -997,7 +1015,7 @@ def reassign_dispatch(
     new_resp = db.query(Responder).filter(Responder.id == body.new_responder_id).first()
     if not new_resp:
         raise HTTPException(status_code=404, detail="Replacement responder not found")
-    _enforce_venue(admin, new_resp.venue_id)
+    _enforce_venue(db, admin, new_resp.venue_id)
 
     now = datetime.now(timezone.utc)
     prev = old.status
@@ -1049,7 +1067,7 @@ def retry_dispatch_notification(
     a = db.query(DispatchAssignment).filter(DispatchAssignment.id == assignment_id).first()
     if not a:
         raise HTTPException(status_code=404, detail="Dispatch assignment not found")
-    _enforce_venue(admin, a.venue_id)
+    _enforce_venue(db, admin, a.venue_id)
     notif = db.query(ResponderNotification).filter(ResponderNotification.assignment_id == a.id).first()
     if not notif:
         raise HTTPException(status_code=404, detail="Notification record not found")
@@ -1088,7 +1106,7 @@ def dispatch_incident(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    _enforce_venue(admin, inc.venue_id)
+    _enforce_venue(db, admin, inc.venue_id)
 
     if body.responder_id:
         targets = db.query(Responder).filter(Responder.id == body.responder_id).all()
@@ -1202,6 +1220,42 @@ def submit_responder_action(token: str, body: ResponderActionBody, db: Session =
         disp.status = "reached"
         if inc.status in ("created", "acknowledged", "assigned"):
             inc.status = "in_progress"
+
+    # Synchronize matching active DispatchAssignment if present
+    active_assignment = (
+        db.query(DispatchAssignment)
+        .filter(
+            DispatchAssignment.incident_id == inc.id,
+            DispatchAssignment.responder_id == resp.id,
+            DispatchAssignment.status.notin_(["completed", "cancelled", "rejected", "reassigned"]),
+        )
+        .order_by(DispatchAssignment.created_at.desc())
+        .first()
+    )
+    if active_assignment:
+        status_map = {"accept": "accepted", "decline": "rejected", "reached": "on_scene"}
+        new_st = status_map[body.action]
+        prev_st = active_assignment.status
+        active_assignment.status = new_st
+        active_assignment.version += 1
+        active_assignment.updated_at = now
+        if new_st == "accepted":
+            active_assignment.accepted_at = active_assignment.accepted_at or now
+            active_assignment.acknowledged_at = active_assignment.acknowledged_at or now
+        elif new_st == "on_scene":
+            active_assignment.arrived_at = active_assignment.arrived_at or now
+        elif new_st == "rejected":
+            active_assignment.rejected_at = now
+        db.add(
+            DispatchStatusEvent(
+                assignment_id=active_assignment.id,
+                from_status=prev_st,
+                to_status=new_st,
+                actor_label=resp.name,
+                reason="Updated via one-time responder link",
+            )
+        )
+        _sync_responder_workload(db, resp)
 
     note_parts = [f"Responder {resp.name}: {body.action}"]
     if body.eta_minutes is not None:

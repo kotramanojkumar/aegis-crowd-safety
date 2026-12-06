@@ -1,0 +1,61 @@
+{
+  "video": "samples/demo_crowd.mp4",
+  "frames_evaluated": 45,
+  "evaluation_basis": "model_to_model_agreement_no_human_ground_truth",
+  "detectors_and_trackers": [
+    {
+      "label": "YOLOv8n-PyTorch + ByteTrack",
+      "model_path": "models/person-detector.pt",
+      "tracker": "bytetrack.yaml",
+      "conf": 0.25,
+      "frames": 45,
+      "fps": 26.75,
+      "mean_latency_ms": 37.38,
+      "p95_latency_ms": 46.84,
+      "mean_count": 3.07,
+      "unique_track_ids": 4,
+      "id_churn_events": 1,
+      "rss_delta_mb": 165.6,
+      "mean_abs_count_diff_vs_yolov8n_pt": 0.0
+    },
+    {
+      "label": "YOLOv8n-ONNX + ByteTrack",
+      "model_path": "models/person-detector.onnx",
+      "tracker": "bytetrack.yaml",
+      "conf": 0.25,
+      "frames": 45,
+      "fps": 31.2,
+      "mean_latency_ms": 32.06,
+      "p95_latency_ms": 34.41,
+      "mean_count": 3.09,
+      "unique_track_ids": 5,
+      "id_churn_events": 1,
+      "rss_delta_mb": 95.6,
+      "mean_abs_count_diff_vs_yolov8n_pt": 0.022
+    },
+    {
+      "label": "YOLOv8n-PyTorch + BoT-SORT (no-ReID)",
+      "model_path": "models/person-detector.pt",
+      "tracker": "botsort.yaml",
+      "conf": 0.25,
+      "frames": 45,
+      "fps": 24.59,
+      "mean_latency_ms": 40.67,
+      "p95_latency_ms": 46.65,
+      "mean_count": 3.07,
+      "unique_track_ids": 4,
+      "id_churn_events": 1,
+      "rss_delta_mb": 29.9,
+      "mean_abs_count_diff_vs_yolov8n_pt": 0.0
+    },
+    {
+      "model": "OpenCV HOG+SVM",
+      "frames": 45,
+      "fps": 6.11,
+      "mean_latency_ms": 163.72,
+      "p95_latency_ms": 230.85,
+      "mean_count": 0.58,
+      "mean_abs_count_diff_vs_yolov8n_pt": 2.489
+    }
+  ]
+}

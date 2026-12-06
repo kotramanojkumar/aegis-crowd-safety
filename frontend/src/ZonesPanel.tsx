@@ -7,6 +7,7 @@ interface ZoneItem {
   camera_id: string;
   name: string;
   zone_type: string;
+  polygon_norm?: number[][];
   area_sqm: number;
   max_occupancy: number;
   density_limit: number;
@@ -56,15 +57,38 @@ export interface LiveTelemetry {
 
 interface Props {
   token: string;
+  activeVenueId?: string;
   live: LiveTelemetry | null;
 }
 
-export function ZonesPanel({ token, live }: Props) {
+function formatApiError(detail: unknown, fallback: string): string {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object" && "msg" in item) {
+          const loc = Array.isArray((item as { loc?: unknown[] }).loc)
+            ? (item as { loc: unknown[] }).loc.slice(1).join(".")
+            : "";
+          const m = String((item as { msg: unknown }).msg);
+          return loc ? `${loc}: ${m}` : m;
+        }
+        return "";
+      })
+      .filter(Boolean);
+    if (msgs.length > 0) return msgs.join("; ");
+  }
+  return fallback;
+}
+
+export function ZonesPanel({ token, activeVenueId = "", live }: Props) {
   const [cameras, setCameras] = useState<CameraItem[]>([]);
   const [zones, setZones] = useState<ZoneItem[]>([]);
   const [tripwires, setTripwires] = useState<TripwireItem[]>([]);
 
   const [camId, setCamId] = useState("");
+  const [videoRatio, setVideoRatio] = useState("16 / 9");
   const [drawMode, setDrawMode] = useState<"zone" | "tripwire">("zone");
   const [points, setPoints] = useState<Array<[number, number]>>([]);
 
@@ -73,17 +97,19 @@ export function ZonesPanel({ token, live }: Props) {
   const [areaSqm, setAreaSqm] = useState(25);
   const [maxOcc, setMaxOcc] = useState(20);
   const [densityLimit, setDensityLimit] = useState(3.5);
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
   const [twName, setTwName] = useState("Main Gate Line");
   const [msg, setMsg] = useState<string | null>(null);
 
   const authHeaders = { Authorization: `Bearer ${token}` };
 
   async function refresh() {
+    const vq = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
     try {
       const [cRes, zRes, tRes] = await Promise.all([
-        fetch("/api/v1/cameras", { headers: authHeaders }),
-        fetch("/api/v1/zones", { headers: authHeaders }),
-        fetch("/api/v1/tripwires", { headers: authHeaders }),
+        fetch(`/api/v1/cameras${vq}`, { headers: authHeaders }),
+        fetch(`/api/v1/zones${vq}`, { headers: authHeaders }),
+        fetch(`/api/v1/tripwires${vq}`, { headers: authHeaders }),
       ]);
       if (cRes.ok) {
         const cData = await cRes.json();
@@ -112,24 +138,79 @@ export function ZonesPanel({ token, live }: Props) {
     }
   }
 
-  async function addZone(e: React.FormEvent) {
+  function startEditZone(z: ZoneItem) {
+    setEditingZoneId(z.id);
+    setCamId(z.camera_id);
+    setZoneName(z.name);
+    setZoneType(z.zone_type);
+    setAreaSqm(z.area_sqm > 0 ? z.area_sqm : 25);
+    setMaxOcc(z.max_occupancy > 0 ? z.max_occupancy : 20);
+    setDensityLimit(z.density_limit > 0 ? z.density_limit : 3.5);
+    setDrawMode("zone");
+    const polyPts: Array<[number, number]> =
+      z.polygon_norm && z.polygon_norm.length >= 3
+        ? z.polygon_norm.filter((pt) => pt.length >= 2).map((pt): [number, number] => [pt[0], pt[1]])
+        : [];
+    setPoints(polyPts);
+    setMsg(`Editing zone "${z.name}". Update fields and click Update Zone.`);
+  }
+
+  function cancelEditZone() {
+    setEditingZoneId(null);
+    setPoints([]);
+    setMsg(null);
+  }
+
+  async function saveZone(e: React.FormEvent) {
     e.preventDefault();
     if (!camId) return setMsg("Register a camera first.");
-    const poly = points.length >= 3 ? points : [[0.1, 0.15], [0.9, 0.15], [0.9, 0.9], [0.1, 0.9]];
     const validArea = Number(areaSqm);
-    const calibrated = Number.isFinite(validArea) && validArea > 0;
+    const calibrated = Number.isFinite(validArea) && validArea > 0.1;
+    const safeArea = calibrated ? Math.min(100000, validArea) : 20.0;
+    const safeMaxOcc = Math.max(1, Math.min(50000, Math.round(Number(maxOcc) || 1)));
+    const safeDensity = Math.max(0.1, Math.min(20.0, Number(densityLimit) || 0.1));
     try {
+      if (editingZoneId) {
+        const patchBody: Record<string, unknown> = {
+          name: zoneName.trim(),
+          zone_type: zoneType,
+          area_sqm: safeArea,
+          max_occupancy: safeMaxOcc,
+          density_limit: safeDensity,
+          is_calibrated: calibrated,
+        };
+        if (points.length >= 3) {
+          patchBody.polygon_norm = points;
+        }
+        const res = await fetch(`/api/v1/zones/${editingZoneId}`, {
+          method: "PATCH",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify(patchBody),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          setEditingZoneId(null);
+          setPoints([]);
+          setMsg("Zone updated & synced to vision worker.");
+          await refresh();
+        } else {
+          setMsg(formatApiError(data.detail, "Failed to update zone."));
+        }
+        return;
+      }
+
+      const poly = points.length >= 3 ? points : [[0.1, 0.15], [0.9, 0.15], [0.9, 0.9], [0.1, 0.9]];
       const res = await fetch("/api/v1/zones", {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({
           camera_id: camId,
-          name: zoneName,
+          name: zoneName.trim(),
           zone_type: zoneType,
           polygon_norm: poly,
-          area_sqm: calibrated ? validArea : 0,
-          max_occupancy: Math.max(0, Number(maxOcc) || 0),
-          density_limit: Math.max(0, Number(densityLimit) || 0),
+          area_sqm: safeArea,
+          max_occupancy: safeMaxOcc,
+          density_limit: safeDensity,
           is_calibrated: calibrated,
         }),
       });
@@ -139,10 +220,10 @@ export function ZonesPanel({ token, live }: Props) {
         setMsg("Zone created & synced to vision worker.");
         await refresh();
       } else {
-        setMsg(data.detail || "Failed to create zone.");
+        setMsg(formatApiError(data.detail, "Failed to create zone."));
       }
     } catch {
-      setMsg("Network error while creating zone.");
+      setMsg("Network error while saving zone.");
     }
   }
 
@@ -204,8 +285,8 @@ export function ZonesPanel({ token, live }: Props) {
             <Pencil className="w-4 h-4 text-emerald-400" />
             Interactive Zone & Tripwire Drawer
           </h3>
-          <div className="flex items-center gap-2 text-xs">
-            <select value={camId} onChange={(e) => setCamId(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select aria-label="Select camera for zone drawing" value={camId} onChange={(e) => { setCamId(e.target.value); setVideoRatio("16 / 9"); }} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white">
               {cameras.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             <button
@@ -232,12 +313,21 @@ export function ZonesPanel({ token, live }: Props) {
           </div>
         </div>
 
-        <div className="relative aspect-video max-h-80 w-full rounded-lg overflow-hidden border border-slate-800 bg-slate-950">
+        <div
+          className="relative mx-auto max-h-80 w-full rounded-lg overflow-hidden border border-slate-800 bg-slate-950"
+          style={{ aspectRatio: videoRatio }}
+        >
           {selectedCam && (selectedCam.status === "online" || selectedCam.status === "degraded") ? (
             <img
               src={`/api/v1/cameras/${selectedCam.id}/stream?boxes=1&token=${encodeURIComponent(token)}`}
               alt={selectedCam.name}
-              className="w-full h-full object-contain pointer-events-none select-none"
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                  setVideoRatio(`${img.naturalWidth} / ${img.naturalHeight}`);
+                }
+              }}
+              className="w-full h-full object-fill pointer-events-none select-none"
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center text-xs text-slate-500">
@@ -247,9 +337,35 @@ export function ZonesPanel({ token, live }: Props) {
           <svg
             viewBox="0 0 1 1"
             preserveAspectRatio="none"
+            aria-label="Zone and tripwire drawing canvas"
             onClick={handleCanvasClick}
             className="absolute inset-0 w-full h-full cursor-crosshair"
           >
+            {cameraZones.map((z) =>
+              z.polygon_norm && z.polygon_norm.length >= 3 ? (
+                <polygon
+                  key={`saved-z-${z.id}`}
+                  points={z.polygon_norm.map(([x, y]) => `${x},${y}`).join(" ")}
+                  fill="rgba(16, 185, 129, 0.14)"
+                  stroke="#10b981"
+                  strokeWidth="0.004"
+                />
+              ) : null
+            )}
+            {cameraTripwires.map((tw) =>
+              tw.line_norm && tw.line_norm.length === 2 ? (
+                <line
+                  key={`saved-tw-${tw.id}`}
+                  x1={tw.line_norm[0][0]}
+                  y1={tw.line_norm[0][1]}
+                  x2={tw.line_norm[1][0]}
+                  y2={tw.line_norm[1][1]}
+                  stroke="#f59e0b"
+                  strokeWidth="0.005"
+                  strokeDasharray="0.015 0.01"
+                />
+              ) : null
+            )}
             {drawMode === "zone" && points.length >= 2 && (
               <polygon
                 points={points.map(([x, y]) => `${x},${y}`).join(" ")}
@@ -276,9 +392,9 @@ export function ZonesPanel({ token, live }: Props) {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <form onSubmit={addZone} className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
+        <form onSubmit={saveZone} className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Layers className="w-4 h-4 text-sky-400" /> Save Calibrated Zone
+            <Layers className="w-4 h-4 text-sky-400" /> {editingZoneId ? "Edit Calibrated Zone" : "Save Calibrated Zone"}
           </h3>
           <div className="grid grid-cols-2 gap-2">
             <input value={zoneName} onChange={(e) => setZoneName(e.target.value)} placeholder="Zone Name" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" required />
@@ -332,13 +448,23 @@ export function ZonesPanel({ token, live }: Props) {
               <option value="medical">Medical</option>
               <option value="queue">Queue</option>
             </select>
-            <input type="number" step="0.5" value={areaSqm} onChange={(e) => setAreaSqm(Number(e.target.value))} placeholder="Area m²" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
-            <input type="number" value={maxOcc} onChange={(e) => setMaxOcc(Number(e.target.value))} placeholder="Max Occupancy" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
-            <input type="number" step="0.1" value={densityLimit} onChange={(e) => setDensityLimit(Number(e.target.value))} placeholder="Density Limit (p/m²)" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
+            <input type="number" min="0.2" step="0.5" value={areaSqm} onChange={(e) => setAreaSqm(Number(e.target.value))} placeholder="Area m²" aria-label="Area in square meters" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
+            <input type="number" min="1" value={maxOcc} onChange={(e) => setMaxOcc(Number(e.target.value))} placeholder="Max Occupancy" aria-label="Max Occupancy" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
+            <input type="number" min="0.1" step="0.1" value={densityLimit} onChange={(e) => setDensityLimit(Number(e.target.value))} placeholder="Density Limit (p/m²)" aria-label="Density Limit" className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white" />
           </div>
-          <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white">
-            <Plus className="w-3.5 h-3.5" /> Save Zone {points.length >= 3 ? `(${points.length} pts)` : "(Default Box)"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white">
+              <Plus className="w-3.5 h-3.5" />{" "}
+              {editingZoneId
+                ? `Update Zone${points.length >= 3 ? ` (${points.length} pts)` : ""}`
+                : `Save Zone ${points.length >= 3 ? `(${points.length} pts)` : "(Default Box)"}`}
+            </button>
+            {editingZoneId && (
+              <button type="button" onClick={cancelEditZone} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800">
+                Cancel Edit
+              </button>
+            )}
+          </div>
         </form>
 
         <form onSubmit={addTripwire} className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
@@ -371,7 +497,24 @@ export function ZonesPanel({ token, live }: Props) {
                     <div className="flex items-center gap-3">
                       <span>Occ: <strong className="text-white">{occ}</strong>/{z.max_occupancy}{pct !== null ? ` (${pct}%)` : ""}</span>
                       <span>Density: <strong className="text-sky-300">{z.is_calibrated && zm?.density_sqm !== null && zm?.density_sqm !== undefined ? `${zm.density_sqm.toFixed(2)}/m²` : "—"}</strong></span>
-                      <button onClick={() => delZone(z.id)} className="text-rose-400 hover:text-rose-300"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <button
+                        type="button"
+                        aria-label={`Edit zone ${z.name}`}
+                        title={`Edit ${z.name}`}
+                        onClick={() => startEditZone(z)}
+                        className="text-sky-400 hover:text-sky-300"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete zone ${z.name}`}
+                        title={`Delete ${z.name}`}
+                        onClick={() => delZone(z.id)}
+                        className="text-rose-400 hover:text-rose-300"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                   {zm && (

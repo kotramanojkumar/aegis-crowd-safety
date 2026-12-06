@@ -1,0 +1,7 @@
+video,label,model_path,tracker,conf,frames,load_ms,warmup_ms,fps,mean_ms,p50_ms,p95_ms,p99_ms,mean_detections,max_detections,conf_median,conf_mean,unique_track_ids,id_churn_events,rss_delta_mb
+samples/demo_crowd.mp4,YOLOv8n-PyTorch + ByteTrack,models/person-detector.pt,bytetrack.yaml,0.25,60,63.03,7807.86,19.12,52.31,48.16,83.34,108.8,3.05,4,0.858,0.809,4,1,164.33
+samples/demo_crowd.mp4,YOLOv8n-ONNX + ByteTrack,models/person-detector.onnx,bytetrack.yaml,0.25,60,1.97,530.29,5.96,167.89,163.32,202.06,221.97,3.07,4,0.86,0.812,5,1,88.1
+samples/demo_crowd.mp4,YOLOv8n-PyTorch + BoT-SORT,models/person-detector.pt,botsort.yaml,0.25,60,78.34,171.53,16.39,61.0,59.65,70.82,77.32,3.05,4,0.858,0.809,4,1,39.61
+samples/crossing_test.mp4,YOLOv8n-PyTorch + ByteTrack,models/person-detector.pt,bytetrack.yaml,0.25,80,59.15,141.76,19.05,52.49,51.58,59.09,62.51,1.99,2,0.842,0.795,3,1,18.31
+samples/crossing_test.mp4,YOLOv8n-ONNX + ByteTrack,models/person-detector.onnx,bytetrack.yaml,0.25,80,0.82,313.8,6.3,158.83,158.4,178.99,185.46,1.99,2,0.84,0.797,3,1,81.06
+samples/crossing_test.mp4,YOLOv8n-PyTorch + BoT-SORT,models/person-detector.pt,botsort.yaml,0.25,80,68.14,168.19,17.55,56.99,56.07,63.87,73.68,2,2,0.808,0.794,2,0,31.32

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections import deque
 from dataclasses import dataclass, field
 
 
@@ -64,6 +65,11 @@ class ZoneMetrics:
     bottleneck_detected: bool = False
     stationary_accumulation: bool = False
     flow_confidence: float = 1.0
+    capacity_utilization: float = 0.0
+    occupancy_growth_rate: float = 0.0
+    density_trend: str = "stable"
+    crowd_surge_detected: bool = False
+    flow_collapse_detected: bool = False
     atzri_score: float = 0.0
     atzri_level: str = "LOW"
     atzri_trend: str = "stable"
@@ -84,6 +90,8 @@ class TripwireMetrics:
     name: str
     entries: int
     exits: int
+    imbalance: int = 0
+    congestion_flag: bool = False
 
 
 @dataclass
@@ -151,6 +159,9 @@ class CrowdAnalyticsEngine:
         self._zone_ema_speed: dict[str, float] = {}
         self._zone_ema_counterflow: dict[str, float] = {}
         self._zone_persist: dict[str, dict[str, int]] = {}  # zone_id -> {congestion, bottleneck, stationary, counterflow}
+        self._zone_occ_hist: dict[str, deque[tuple[float, int]]] = {}
+        self._zone_peak_speed: dict[str, float] = {}
+        self._zone_last_seen: dict[tuple[str, int], float] = {}
         self._tripwire_counts: dict[str, list[int]] = {}  # tripwire_id -> [entries, exits]
         self._crossed_cooldown: dict[tuple[str, int], float] = {}
         self._rule_last_fired: dict[str, float] = {}
@@ -259,6 +270,32 @@ class CrowdAnalyticsEngine:
             ema_cf = (1.0 - cfg.ema_alpha) * prev_cf + cfg.ema_alpha * raw_cf
             self._zone_ema_counterflow[z.id] = ema_cf
 
+            # Occupancy growth rate, density trend, surge & flow-collapse detection
+            occ_hist = self._zone_occ_hist.setdefault(z.id, deque(maxlen=30))
+            occ_hist.append((ts, occ))
+            growth_rate = 0.0
+            density_trend = "stable"
+            surge_detected = False
+            if len(occ_hist) >= 3:
+                dt_hist = max(0.5, occ_hist[-1][0] - occ_hist[0][0])
+                delta_occ = occ_hist[-1][1] - occ_hist[0][1]
+                growth_rate = round(delta_occ / dt_hist, 3)
+                if growth_rate >= 0.15:
+                    density_trend = "rising"
+                elif growth_rate <= -0.15:
+                    density_trend = "falling"
+                if delta_occ >= max(3, int(0.25 * max(1, z.max_occupancy))) and growth_rate >= 0.4:
+                    surge_detected = True
+
+            peak_spd = self._zone_peak_speed.get(z.id, ema_spd)
+            if ema_spd > peak_spd:
+                peak_spd = ema_spd
+            else:
+                peak_spd = 0.98 * peak_spd + 0.02 * ema_spd
+            self._zone_peak_speed[z.id] = peak_spd
+            flow_collapse = bool(occ >= 3 and peak_spd >= 0.08 and ema_spd <= 0.4 * peak_spd)
+            cap_util = round(min(2.0, occ / max(1, z.max_occupancy)), 3)
+
             # Persistence counters (prevent single-frame noise alerts)
             p_state = self._zone_persist.setdefault(
                 z.id, {"congestion": 0, "bottleneck": 0, "stationary": 0, "counterflow": 0}
@@ -280,6 +317,7 @@ class CrowdAnalyticsEngine:
             for tid in inside_tids:
                 key = (z.id, tid)
                 active_zone_tracks.add(key)
+                self._zone_last_seen[key] = ts
                 if key not in self._zone_enter_ts:
                     self._zone_enter_ts[key] = ts
                 dwell = ts - self._zone_enter_ts[key]
@@ -314,19 +352,39 @@ class CrowdAnalyticsEngine:
                     bottleneck_detected=p_state["bottleneck"] >= cfg.persistence_frames,
                     stationary_accumulation=p_state["stationary"] >= cfg.persistence_frames,
                     flow_confidence=flow_conf,
+                    capacity_utilization=cap_util,
+                    occupancy_growth_rate=growth_rate,
+                    density_trend=density_trend,
+                    crowd_surge_detected=surge_detected,
+                    flow_collapse_detected=flow_collapse,
                 )
             )
 
         for key in list(self._zone_enter_ts.keys()):
-            if key not in active_zone_tracks:
+            if key not in active_zone_tracks and (ts - self._zone_last_seen.get(key, 0.0)) > 1.5:
                 self._zone_enter_ts.pop(key, None)
+                self._zone_last_seen.pop(key, None)
+
+        for ck in list(self._crossed_cooldown.keys()):
+            if (ts - self._crossed_cooldown[ck]) > 5.0:
+                self._crossed_cooldown.pop(ck, None)
 
         tw_results: list[TripwireMetrics] = []
         for tw in tripwires:
             if not tw.active:
                 continue
             counts = self._tripwire_counts.setdefault(tw.id, [0, 0])
-            tw_results.append(TripwireMetrics(tripwire_id=tw.id, name=tw.name, entries=counts[0], exits=counts[1]))
+            imbalance = counts[0] - counts[1]
+            tw_results.append(
+                TripwireMetrics(
+                    tripwire_id=tw.id,
+                    name=tw.name,
+                    entries=counts[0],
+                    exits=counts[1],
+                    imbalance=imbalance,
+                    congestion_flag=abs(imbalance) >= 10,
+                )
+            )
 
         return zone_results, tw_results
 
@@ -416,3 +474,110 @@ class CrowdAnalyticsEngine:
                 violations.append(fired)
 
         return violations
+
+
+def detect_scene_events(zone_metrics: list[ZoneMetrics], camera_id: str = "") -> list[dict]:
+    """Produce explainable, privacy-preserving scene-level events with heuristic evidence scores."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    events: list[dict] = []
+    for zm in zone_metrics:
+        base_conf = round(max(0.1, min(1.0, float(zm.flow_confidence or 0.7))), 2)
+        if zm.crowd_surge_detected:
+            events.append(
+                {
+                    "event_type": "crowd_surge",
+                    "camera_id": camera_id,
+                    "zone_id": zm.zone_id,
+                    "zone_name": zm.name,
+                    "timestamp": now_iso,
+                    "severity": "high",
+                    "confidence_type": "heuristic_evidence_score",
+                    "evidence_score": base_conf,
+                    "supporting_signals": [f"occupancy={zm.occupancy}", f"growth_rate={zm.occupancy_growth_rate}/s"],
+                    "thresholds_crossed": ["occupancy_growth_rate >= 0.4/s"],
+                    "recommended_action": f"Monitor entry flow into '{zm.name}' and prepare crowd marshals.",
+                }
+            )
+        if zm.flow_collapse_detected:
+            events.append(
+                {
+                    "event_type": "flow_collapse",
+                    "camera_id": camera_id,
+                    "zone_id": zm.zone_id,
+                    "zone_name": zm.name,
+                    "timestamp": now_iso,
+                    "severity": "high",
+                    "confidence_type": "heuristic_evidence_score",
+                    "evidence_score": base_conf,
+                    "supporting_signals": [f"occupancy={zm.occupancy}", f"avg_speed={zm.avg_speed:.3f}"],
+                    "thresholds_crossed": ["avg_speed <= 40% of recent peak"],
+                    "recommended_action": f"Inspect '{zm.name}' for downstream blockage or stalled exit.",
+                }
+            )
+        if zm.counterflow_detected:
+            events.append(
+                {
+                    "event_type": "counterflow_escalation",
+                    "camera_id": camera_id,
+                    "zone_id": zm.zone_id,
+                    "zone_name": zm.name,
+                    "timestamp": now_iso,
+                    "severity": "warning",
+                    "confidence_type": "heuristic_evidence_score",
+                    "evidence_score": round(min(1.0, base_conf * (0.6 + 0.4 * zm.counterflow_ratio)), 2),
+                    "supporting_signals": [f"counterflow_ratio={zm.counterflow_ratio:.2f}", f"occupancy={zm.occupancy}"],
+                    "thresholds_crossed": ["counterflow_ratio >= 0.30 for >= 3 frames"],
+                    "recommended_action": f"Establish directional lane separation in '{zm.name}'.",
+                }
+            )
+        if zm.bottleneck_detected:
+            events.append(
+                {
+                    "event_type": "bottleneck_buildup",
+                    "camera_id": camera_id,
+                    "zone_id": zm.zone_id,
+                    "zone_name": zm.name,
+                    "timestamp": now_iso,
+                    "severity": "high",
+                    "confidence_type": "heuristic_evidence_score",
+                    "evidence_score": base_conf,
+                    "supporting_signals": [f"capacity_util={zm.capacity_utilization:.2f}", f"net_flow={zm.net_flow}", f"avg_speed={zm.avg_speed:.3f}"],
+                    "thresholds_crossed": ["capacity_utilization >= 0.70", "net_flow > 0", "stagnant_speed"],
+                    "recommended_action": f"Open alternate egress or meter inflow to '{zm.name}'.",
+                }
+            )
+        if zm.stationary_accumulation:
+            events.append(
+                {
+                    "event_type": "stationary_accumulation",
+                    "camera_id": camera_id,
+                    "zone_id": zm.zone_id,
+                    "zone_name": zm.name,
+                    "timestamp": now_iso,
+                    "severity": "warning",
+                    "confidence_type": "heuristic_evidence_score",
+                    "evidence_score": base_conf,
+                    "supporting_signals": [f"occupancy={zm.occupancy}", f"avg_speed={zm.avg_speed:.3f}"],
+                    "thresholds_crossed": ["stationary_count >= 3 for >= 3 frames"],
+                    "recommended_action": f"Verify whether '{zm.name}' is a normal queue or unexpected stoppage.",
+                }
+            )
+        if zm.zone_type in ("restricted", "danger") and zm.occupancy > 0:
+            events.append(
+                {
+                    "event_type": "restricted_zone_occupancy",
+                    "camera_id": camera_id,
+                    "zone_id": zm.zone_id,
+                    "zone_name": zm.name,
+                    "timestamp": now_iso,
+                    "severity": "critical",
+                    "confidence_type": "heuristic_evidence_score",
+                    "evidence_score": base_conf,
+                    "supporting_signals": [f"zone_type={zm.zone_type}", f"occupancy={zm.occupancy}"],
+                    "thresholds_crossed": ["restricted_zone_occupancy > 0"],
+                    "recommended_action": f"Dispatch security to clear '{zm.name}' immediately.",
+                }
+            )
+    return events

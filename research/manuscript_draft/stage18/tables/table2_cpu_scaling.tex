@@ -1,0 +1,16 @@
+\begin{table}[htbp]
+\centering
+\caption{Multi-Stream CPU Benchmark on Intel Core i7-1360P ($n=5$ independent trials/config, $1.0\text{ s}$ warmup, $5.0\text{ s}$ window, \texttt{max\_concurrent=4}). Zero timeouts, drops, or starved cameras; $100\%$ clean teardown.}
+\label{tab:cpu_scaling}
+\begin{tabular}{lcccccc}
+\toprule
+Config & Agg FPS (Mean $\pm$ SD) & 95\% $t$-CI ($df=4$) & Per-Cam FPS & p95 (ms) & CPU\% & Peak RSS (MB) \\
+\midrule
+\texttt{pytorch\_n1} & $15.97 \pm 1.76$ & $[13.78, 18.15]$ & 15.97 & 78.51 & 60.66\% & 539.48 \\
+\texttt{pytorch\_n2} & $21.40 \pm 2.35$ & $[18.48, 24.33]$ & 10.70 & 107.09 & 64.11\% & 735.18 \\
+\texttt{pytorch\_n4} & $30.40 \pm 3.27$ & $[26.34, 34.46]$ & 7.60 & 153.15 & 84.95\% & 941.64 \\
+\texttt{pytorch\_n6} & $30.72 \pm 2.38$ & $[27.76, 33.68]$ & 5.12 & 155.70 & 100.00\% & 1108.86 \\
+\texttt{onnx\_n1} & $5.16 \pm 0.25$ & $[4.86, 5.47]$ & 5.16 & 224.73 & 57.55\% & 1051.54 \\
+\bottomrule
+\end{tabular}
+\end{table}

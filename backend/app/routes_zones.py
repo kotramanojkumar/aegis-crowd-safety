@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from .audit import record_audit
 from .db import get_db
 from .models import AdminAccount, Camera, Tripwire, Zone
+from .rbac import assert_camera_access, resolve_scoped_camera_ids
 from .routes_auth import get_current_admin
 from .vision_bridge import sync_camera_geometry
 
@@ -88,10 +89,16 @@ def _serialize_tripwire(tw: Tripwire) -> dict:
 @router.get("/zones")
 def list_zones(
     camera_id: str | None = None,
+    venue_id: str | None = None,
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    cam_ids = resolve_scoped_camera_ids(db, admin, venue_id)
+    if cam_ids is not None and not cam_ids:
+        return {"items": []}
     q = db.query(Zone)
+    if cam_ids is not None:
+        q = q.filter(Zone.camera_id.in_(cam_ids))
     if camera_id:
         q = q.filter(Zone.camera_id == camera_id)
     return {"items": [_serialize_zone(z) for z in q.all()]}
@@ -123,6 +130,7 @@ def create_zone(
 ) -> dict:
     if not db.query(Camera).filter(Camera.id == body.camera_id).first():
         raise HTTPException(status_code=404, detail="Camera not found")
+    assert_camera_access(db, admin, body.camera_id)
     _validate_polygon_norm(body.polygon_norm)
     zone = Zone(**body.model_dump())
     db.add(zone)
@@ -152,6 +160,7 @@ def update_zone(
     zone = db.query(Zone).filter(Zone.id == zone_id).first()
     if not zone:
         raise HTTPException(status_code=404, detail="Zone not found")
+    assert_camera_access(db, admin, zone.camera_id)
     if body.polygon_norm is not None:
         _validate_polygon_norm(body.polygon_norm)
     for field, val in body.model_dump(exclude_none=True).items():
@@ -181,6 +190,7 @@ def delete_zone(
     zone = db.query(Zone).filter(Zone.id == zone_id).first()
     if not zone:
         raise HTTPException(status_code=404, detail="Zone not found")
+    assert_camera_access(db, admin, zone.camera_id)
     cam_id = zone.camera_id
     db.delete(zone)
     db.commit()
@@ -198,10 +208,16 @@ def delete_zone(
 @router.get("/tripwires")
 def list_tripwires(
     camera_id: str | None = None,
+    venue_id: str | None = None,
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    cam_ids = resolve_scoped_camera_ids(db, admin, venue_id)
+    if cam_ids is not None and not cam_ids:
+        return {"items": []}
     q = db.query(Tripwire)
+    if cam_ids is not None:
+        q = q.filter(Tripwire.camera_id.in_(cam_ids))
     if camera_id:
         q = q.filter(Tripwire.camera_id == camera_id)
     return {"items": [_serialize_tripwire(tw) for tw in q.all()]}
@@ -216,6 +232,7 @@ def create_tripwire(
 ) -> dict:
     if not db.query(Camera).filter(Camera.id == body.camera_id).first():
         raise HTTPException(status_code=404, detail="Camera not found")
+    assert_camera_access(db, admin, body.camera_id)
     tw = Tripwire(**body.model_dump())
     db.add(tw)
     db.commit()
@@ -244,6 +261,7 @@ def update_tripwire(
     tw = db.query(Tripwire).filter(Tripwire.id == tripwire_id).first()
     if not tw:
         raise HTTPException(status_code=404, detail="Tripwire not found")
+    assert_camera_access(db, admin, tw.camera_id)
     for field, val in body.model_dump(exclude_none=True).items():
         setattr(tw, field, val)
     db.commit()
@@ -262,6 +280,7 @@ def delete_tripwire(
     tw = db.query(Tripwire).filter(Tripwire.id == tripwire_id).first()
     if not tw:
         raise HTTPException(status_code=404, detail="Tripwire not found")
+    assert_camera_access(db, admin, tw.camera_id)
     cam_id = tw.camera_id
     db.delete(tw)
     db.commit()

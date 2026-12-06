@@ -115,15 +115,19 @@ class PredictiveCongestionEngine:
 
         ys = [float(o.occupancy) for o in hist]
         cap = max(1, obs.capacity)
-        # Exponentially smoothed slope + net inflow rate
+        # Exponentially smoothed slope + residual std error for confidence interval
         if n >= 2:
             xs = list(range(n))
             mx = sum(xs) / n
             my = sum(ys) / n
             denom = sum((x - mx) ** 2 for x in xs) or 1.0
             slope_per_step = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / denom
+            intercept = my - slope_per_step * mx
+            residuals = [y - (slope_per_step * x + intercept) for x, y in zip(xs, ys)]
+            rmse = math.sqrt(sum(r * r for r in residuals) / max(1, n - 2)) if n >= 3 else 1.5
         else:
             slope_per_step = 0.0
+            rmse = 0.0
 
         net_flow = obs.inflow - obs.outflow
         flow_pressure = max(-2.0, min(2.0, net_flow * 0.25))
@@ -137,8 +141,11 @@ class PredictiveCongestionEngine:
             raw_pred = obs.occupancy + (slope_per_step * step_mult) + (flow_pressure * (h * 0.5))
             pred_occ = max(0, int(round(raw_pred)))
             util_pred = pred_occ / cap
+            # Residual-RMSE heuristic spread (not a statistically calibrated 95% CI)
+            margin = round(1.96 * rmse * math.sqrt(1.0 + 0.15 * h), 1) if sufficient else None
+            band = [max(0, int(round(raw_pred - margin))), int(round(raw_pred + margin))] if margin is not None else None
 
-            # Multi-signal congestion probability calibrated to [0, 1]
+            # Multi-signal congestion probability (heuristic score bounded in [0, 1])
             c_prob = (
                 0.45 * min(1.0, util_pred)
                 + 0.20 * min(1.0, obs.counterflow_ratio * 2.0)
@@ -156,9 +163,11 @@ class PredictiveCongestionEngine:
             forecasts.append(
                 {
                     "horizon_min": h,
-                    "predicted_occupancy": pred_occ,
-                    "predicted_utilization": round(util_pred, 3),
-                    "congestion_probability": c_prob,
+                    "predicted_occupancy": pred_occ if sufficient else None,
+                    "predicted_utilization": round(util_pred, 3) if sufficient else None,
+                    "heuristic_uncertainty_band": band,
+                    "uncertainty_basis": "residual_rmse_heuristic",
+                    "congestion_probability": c_prob if sufficient else 0.0,
                     "confidence": conf,
                     "validated_history": sufficient,
                 }
@@ -180,6 +189,11 @@ class PredictiveCongestionEngine:
         get_model_registry().record(self.MODEL_ID, (time.perf_counter() - t0) * 1000.0)
         return {
             "zone_id": obs.zone_id,
+            "status": "ready" if sufficient else "insufficient_data",
+            "samples_used": n,
+            "min_samples_required": 5,
+            "last_updated": obs.timestamp,
+            "limitations": "Short-horizon linear trend + net-flow heuristic; requires >=5 observations, assumes steady camera view, and reports a residual-RMSE heuristic uncertainty band (not a calibrated 95% CI).",
             "current_occupancy": obs.occupancy,
             "horizons": forecasts,
             "envelope": ConfidenceEnvelope(
@@ -322,3 +336,25 @@ def compute_adaptive_atzri_v2(
         "camera_quality": cam_quality_label,
         "env_status": env_status,
     }
+
+
+def evaluate_early_warnings(z_live: dict, pred_info: dict) -> list[dict]:
+    """Generate explainable, debounced early-warning signals from live zone telemetry and forecasts."""
+    warnings: list[dict] = []
+    if float(z_live.get("occupancy_growth_rate", 0.0) or 0.0) >= 0.3:
+        warnings.append({"type": "rapid_occupancy_growth", "detail": f"Growth {z_live.get('occupancy_growth_rate')}/s"})
+    if str(z_live.get("density_trend", "stable")) == "rising" and float(z_live.get("capacity_utilization", 0.0) or 0.0) >= 0.7:
+        warnings.append({"type": "increasing_density", "detail": f"Utilization {round(float(z_live.get('capacity_utilization', 0)) * 100)}%"})
+    if bool(z_live.get("flow_collapse_detected", False)):
+        warnings.append({"type": "flow_deterioration", "detail": "Average crowd speed dropped sharply"})
+    if bool(z_live.get("counterflow_detected", False)):
+        warnings.append({"type": "counterflow_escalation", "detail": f"Counterflow ratio {z_live.get('counterflow_ratio', 0)}"})
+    if bool(z_live.get("bottleneck_detected", False)):
+        warnings.append({"type": "bottleneck_development", "detail": "High occupancy with net inflow and low speed"})
+    if float(z_live.get("env_contribution", 0.0) or 0.0) >= 8.0 and z_live.get("env_status") == "fresh":
+        warnings.append({"type": "environmental_risk_escalation", "detail": f"Env contribution +{z_live.get('env_contribution')}"})
+    if pred_info.get("status") == "ready":
+        h1 = (pred_info.get("horizons") or [{}])[0]
+        if float(h1.get("congestion_probability", 0.0) or 0.0) >= 0.75:
+            warnings.append({"type": "forecast_threshold_crossing", "detail": f"1m congestion prob {h1.get('congestion_probability')}"})
+    return warnings

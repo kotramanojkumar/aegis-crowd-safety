@@ -13,6 +13,7 @@ from .audit import record_audit
 from .config import get_settings
 from .db import get_db
 from .models import AdminAccount, Alert, Camera, CameraGroup, Incident, OccupancySnapshot, Venue
+from .rbac import assert_camera_access, assert_venue_access, get_authorized_venue_ids
 from .routes_auth import get_current_admin
 from .routes_cameras import _serialize_camera
 from .vision_bridge import get_worker
@@ -32,6 +33,7 @@ class GroupCreate(BaseModel):
     sort_order: int = 0
     area_m2: float | None = Field(default=None, gt=0.1)
     capacity_limit: int | None = Field(default=None, ge=1)
+    venue_id: str | None = None
 
 
 class GroupUpdate(BaseModel):
@@ -126,11 +128,25 @@ def update_venue(
 
 
 @router.get("/venue/overview")
-def venue_overview(admin: AdminAccount = Depends(get_current_admin), db: Session = Depends(get_db)) -> dict:
-    v = _get_or_create_venue(db)
-    groups = db.query(CameraGroup).order_by(CameraGroup.sort_order.asc(), CameraGroup.created_at.asc()).all()
+def venue_overview(
+    venue_id: str | None = None,
+    admin: AdminAccount = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
+        v = db.query(Venue).filter(Venue.id == venue_id).first() or _get_or_create_venue(db)
+        groups = db.query(CameraGroup).filter(CameraGroup.venue_id == venue_id).order_by(CameraGroup.sort_order.asc(), CameraGroup.created_at.asc()).all()
+    else:
+        allowed = get_authorized_venue_ids(db, admin)
+        v = _get_or_create_venue(db)
+        gq = db.query(CameraGroup)
+        if allowed is not None:
+            gq = gq.filter(CameraGroup.venue_id.in_(allowed)) if allowed else gq.filter(False)
+        groups = gq.order_by(CameraGroup.sort_order.asc(), CameraGroup.created_at.asc()).all()
     group_cards = [_group_metrics(g, db) for g in groups]
-    unassigned = db.query(Camera).filter(Camera.group_id.is_(None)).all()
+    allowed = get_authorized_venue_ids(db, admin)
+    unassigned = db.query(Camera).filter(Camera.group_id.is_(None)).all() if allowed is None else []
     return {
         "venue": {"id": v.id, "name": v.name, "venue_type": v.venue_type, "address": v.address},
         "groups": group_cards,
@@ -139,8 +155,20 @@ def venue_overview(admin: AdminAccount = Depends(get_current_admin), db: Session
 
 
 @router.get("/groups")
-def list_groups(admin: AdminAccount = Depends(get_current_admin), db: Session = Depends(get_db)) -> dict:
-    groups = db.query(CameraGroup).order_by(CameraGroup.sort_order.asc(), CameraGroup.created_at.asc()).all()
+def list_groups(
+    venue_id: str | None = None,
+    admin: AdminAccount = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    gq = db.query(CameraGroup)
+    if venue_id:
+        assert_venue_access(db, admin, venue_id)
+        gq = gq.filter(CameraGroup.venue_id == venue_id)
+    else:
+        allowed = get_authorized_venue_ids(db, admin)
+        if allowed is not None:
+            gq = gq.filter(CameraGroup.venue_id.in_(allowed)) if allowed else gq.filter(False)
+    groups = gq.order_by(CameraGroup.sort_order.asc(), CameraGroup.created_at.asc()).all()
     return {"items": [_group_metrics(g, db) for g in groups]}
 
 
@@ -151,8 +179,23 @@ def create_group(
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    v = _get_or_create_venue(db)
-    g = CameraGroup(venue_id=v.id, **body.model_dump())
+    if body.venue_id:
+        assert_venue_access(db, admin, body.venue_id)
+        v = db.query(Venue).filter(Venue.id == body.venue_id).first()
+        if not v:
+            raise HTTPException(status_code=404, detail="Venue not found")
+        target_venue_id = v.id
+    else:
+        allowed = get_authorized_venue_ids(db, admin)
+        if allowed is None:
+            target_venue_id = _get_or_create_venue(db).id
+        elif len(allowed) == 1:
+            target_venue_id = next(iter(allowed))
+        elif len(allowed) > 1:
+            raise HTTPException(status_code=400, detail="Explicit venue_id is required when creating a group with multi-venue access")
+        else:
+            raise HTTPException(status_code=403, detail="No authorized venue available")
+    g = CameraGroup(venue_id=target_venue_id, **body.model_dump(exclude={"venue_id"}))
     db.add(g)
     db.commit()
     db.refresh(g)
@@ -171,6 +214,7 @@ def update_group(
     g = db.query(CameraGroup).filter(CameraGroup.id == group_id).first()
     if not g:
         raise HTTPException(status_code=404, detail="Group not found")
+    assert_venue_access(db, admin, g.venue_id)
     for k, val in body.model_dump(exclude_none=True).items():
         setattr(g, k, val)
     db.commit()
@@ -189,6 +233,7 @@ def delete_group(
     g = db.query(CameraGroup).filter(CameraGroup.id == group_id).first()
     if not g:
         raise HTTPException(status_code=404, detail="Group not found")
+    assert_venue_access(db, admin, g.venue_id)
     db.query(Camera).filter(Camera.group_id == group_id).update({"group_id": None})
     db.delete(g)
     db.commit()
@@ -201,6 +246,12 @@ def reorder_groups(
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    # Validate all target groups before mutating any sort_order (atomic cross-venue rejection)
+    for gid in body.group_ids:
+        g = db.query(CameraGroup).filter(CameraGroup.id == gid).first()
+        if not g:
+            raise HTTPException(status_code=404, detail=f"Group not found: {gid}")
+        assert_venue_access(db, admin, g.venue_id)
     for idx, gid in enumerate(body.group_ids):
         db.query(CameraGroup).filter(CameraGroup.id == gid).update({"sort_order": idx})
     db.commit()
@@ -218,6 +269,9 @@ def link_cameras_to_group(
     g = db.query(CameraGroup).filter(CameraGroup.id == group_id).first()
     if not g:
         raise HTTPException(status_code=404, detail="Group not found")
+    assert_venue_access(db, admin, g.venue_id)
+    for cid in body.camera_ids:
+        assert_camera_access(db, admin, cid)
     db.query(Camera).filter(Camera.group_id == group_id).update({"group_id": None})
     if body.camera_ids:
         db.query(Camera).filter(Camera.id.in_(body.camera_ids)).update({"group_id": group_id}, synchronize_session=False)
@@ -236,6 +290,7 @@ def upload_group_floor_plan(
     g = db.query(CameraGroup).filter(CameraGroup.id == group_id).first()
     if not g:
         raise HTTPException(status_code=404, detail="Group not found")
+    assert_venue_access(db, admin, g.venue_id)
     ext = Path(file.filename or "").suffix.lower()
     if ext not in {".png", ".jpg", ".jpeg", ".webp"}:
         raise HTTPException(status_code=400, detail="Floor plan must be PNG, JPG, or WEBP")
@@ -260,6 +315,7 @@ def get_group_dashboard(
     g = db.query(CameraGroup).filter(CameraGroup.id == group_id).first()
     if not g:
         raise HTTPException(status_code=404, detail="Group not found")
+    assert_venue_access(db, admin, g.venue_id)
     summary = _group_metrics(g, db)
     cams = db.query(Camera).filter(Camera.group_id == group_id).all()
     cam_ids = [c.id for c in cams]

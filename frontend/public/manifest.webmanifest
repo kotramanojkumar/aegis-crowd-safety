@@ -1,7 +1,7 @@
 {
-  "name": "CrowdGuard AI Responder",
+  "name": "AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System — Responder",
   "short_name": "CG Responder",
-  "description": "Mobile-first emergency response & dispatch PWA for authorized CrowdGuard AI responders.",
+  "description": "Mobile-first emergency response & dispatch PWA for the AI-Powered, Privacy-Preserving Crowd Monitoring, Risk Assessment and Emergency Response Management System.",
   "start_url": "/responder",
   "scope": "/",
   "display": "standalone",

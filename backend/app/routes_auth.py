@@ -35,7 +35,7 @@ import re
 class SetupRequest(BaseModel):
     username: str = Field(min_length=3, max_length=64)
     password: str = Field(min_length=10, max_length=128)
-    venue_name: str = Field(default="CrowdSafety Venue", min_length=2, max_length=120)
+    venue_name: str = Field(default="Primary Venue", min_length=2, max_length=120)
 
 
 class RegisterRequest(BaseModel):
@@ -69,6 +69,25 @@ def get_current_admin(
     admin = db.query(AdminAccount).filter(AdminAccount.username == payload["sub"]).first()
     if not admin or not getattr(admin, "is_active", True):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin account not found or inactive")
+    return admin
+
+
+ADMIN_DIAGNOSTIC_ROLES = {"super_admin"}
+
+
+def require_diagnostic_admin(
+    admin: AdminAccount = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminAccount:
+    """Explicit authorization check restricting global diagnostics to platform super_admin."""
+    from .rbac import require_permission
+
+    if getattr(admin, "role", "operator") not in ADMIN_DIAGNOSTIC_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Platform Super Admin privileges required for global pipeline diagnostics",
+        )
+    require_permission(db, admin, "system.health.read")
     return admin
 
 
@@ -164,7 +183,7 @@ def register_account(body: RegisterRequest, request: Request, response: Response
 
     venue = db.query(VenueSettings).filter(VenueSettings.id == 1).first()
     if not venue:
-        venue = VenueSettings(id=1, venue_name="CrowdGuard AI Venue")
+        venue = VenueSettings(id=1, venue_name="Primary Venue")
         db.add(venue)
 
     db.commit()
@@ -263,7 +282,7 @@ def totp_setup(admin: AdminAccount = Depends(get_current_admin), db: Session = D
     admin.totp_secret_enc = encrypt_secret(secret)
     admin.totp_enabled = False
     db.commit()
-    uri = pyotp.TOTP(secret).provisioning_uri(name=admin.username, issuer_name="CrowdSafety")
+    uri = pyotp.TOTP(secret).provisioning_uri(name=admin.username, issuer_name="CrowdMonitoringSystem")
     return {"secret": secret, "provisioning_uri": uri}
 
 
@@ -353,8 +372,11 @@ def list_users(
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    from .rbac import filter_visible_users
+
     rows = db.query(AdminAccount).order_by(AdminAccount.created_at.asc()).all()
-    return {"items": [_serialize_user(u) for u in rows]}
+    scoped = filter_visible_users(db, admin, rows)
+    return {"items": [_serialize_user(u) for u in scoped]}
 
 
 @router.patch("/users/{user_id}")
@@ -365,11 +387,12 @@ def update_user_role(
     admin: AdminAccount = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    if getattr(admin, "role", "operator") not in ("super_admin", "venue_admin"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required to manage users")
+    from .rbac import assert_user_management_access
+
     target = db.query(AdminAccount).filter(AdminAccount.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
+    assert_user_management_access(db, admin, target, new_role=body.role)
     if body.role is not None:
         target.role = body.role
     if body.is_active is not None:

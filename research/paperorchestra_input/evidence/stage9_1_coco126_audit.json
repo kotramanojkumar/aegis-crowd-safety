@@ -1,0 +1,17 @@
+{
+  "paired_images": 126,
+  "unmatched_images_excluded": [
+    "000000000250",
+    "000000000508"
+  ],
+  "unmatched_labels_excluded": [
+    "000000000656",
+    "000000000659"
+  ],
+  "gt_person_boxes_paired": 254,
+  "counting_mae_paired_126": 0.5952,
+  "inf_mean_ms": 76.06,
+  "inf_fps": 13.15,
+  "e2e_mean_ms": 78.97,
+  "e2e_fps": 12.66
+}

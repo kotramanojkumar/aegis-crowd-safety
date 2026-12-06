@@ -31,6 +31,7 @@ from .models import (
     VenueMembership,
 )
 from .rbac import (
+    assert_user_management_access,
     assert_venue_access,
     ensure_default_rbac,
     get_authorized_org_ids,
@@ -395,8 +396,9 @@ def assign_user_role(
     user = db.query(AdminAccount).filter(AdminAccount.id == body.user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if body.role_code == "super_admin" and getattr(admin, "role", "") != "super_admin":
-        raise HTTPException(status_code=403, detail="Only Super Admin can assign super_admin role")
+    assert_user_management_access(db, admin, user, new_role=body.role_code)
+    if body.venue_id:
+        assert_venue_access(db, admin, body.venue_id)
 
     assign = UserRoleAssignment(
         user_id=user.id,
@@ -423,6 +425,14 @@ def invite_user(
     db: Session = Depends(get_db),
 ) -> dict:
     require_permission(db, admin, "users.invite")
+    if body.role_code == "super_admin" and getattr(admin, "role", "") != "super_admin":
+        raise HTTPException(status_code=403, detail="Only Super Admin can invite super_admin")
+    if body.role_code == "org_admin" and getattr(admin, "role", "") not in ("super_admin", "org_admin"):
+        raise HTTPException(status_code=403, detail="Insufficient privileges to invite org_admin")
+    if body.organization_id:
+        allowed_orgs = get_authorized_org_ids(db, admin)
+        if allowed_orgs is not None and body.organization_id not in allowed_orgs:
+            raise HTTPException(status_code=403, detail="Cross-organization invitation denied")
     if body.venue_id:
         assert_venue_access(db, admin, body.venue_id)
     raw = f"inv_{secrets.token_urlsafe(24)}"

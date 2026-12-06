@@ -1,6 +1,7 @@
 """Phone browser camera pairing, WebSocket JPEG ingest, telemetry, and diagnostics."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import secrets
@@ -16,7 +17,8 @@ from . import db as db_mod
 from .audit import record_audit
 from .config import get_settings
 from .db import get_db
-from .models import AdminAccount, Camera, MobilePairing
+from .models import AdminAccount, Camera, CameraGroup, MobilePairing
+from .rbac import assert_camera_access, require_permission
 from .routes_auth import get_current_admin
 from .security import create_token, decode_token
 from .vision_bridge import get_pairing_diagnostics, start_mobile_worker, stop_camera_worker, update_pairing_diag
@@ -219,8 +221,11 @@ async def mobile_frame_ingest(
     if not raw or len(raw) > 2 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="Frame must be between 1B and 2MB")
     worker = start_mobile_worker(cam.id, db=db)
+    if worker._infer_lock.locked():
+        worker.record_stale_drop()
+        return {"ok": True, "dropped_stale": True, "tracks_count": worker.metrics.tracks_count}
     try:
-        worker.push_jpeg(raw)
+        await asyncio.to_thread(worker.push_jpeg, raw)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     update_pairing_diag(first_frame_received=True, last_error="")
@@ -254,8 +259,11 @@ async def websocket_mobile_ingest(websocket: WebSocket, camera_id: str, token: s
             raw = await websocket.receive_bytes()
             if not raw or len(raw) > 2 * 1024 * 1024:
                 continue
+            if worker._infer_lock.locked():
+                worker.record_stale_drop()
+                continue
             try:
-                worker.push_jpeg(raw)
+                await asyncio.to_thread(worker.push_jpeg, raw)
                 update_pairing_diag(first_frame_received=True, last_error="")
                 await websocket.send_json({"ok": True, "tracks_count": worker.metrics.tracks_count, "fps": worker.metrics.fps})
             except ValueError as exc:
@@ -289,6 +297,12 @@ def admin_revoke_mobile(
     cam = db.query(Camera).filter(Camera.id == camera_id).first()
     if not cam:
         raise HTTPException(status_code=404, detail="Camera not found")
+    assert_camera_access(db, admin, cam.id)
+    venue_id = None
+    if cam.group_id:
+        grp = db.query(CameraGroup).filter(CameraGroup.id == cam.group_id).first()
+        venue_id = grp.venue_id if grp else None
+    require_permission(db, admin, "cameras.manage", venue_id=venue_id)
     stop_camera_worker(cam.id)
     cam.status = "revoked"
     db.query(MobilePairing).filter(MobilePairing.camera_id == camera_id).update({"revoked": True})

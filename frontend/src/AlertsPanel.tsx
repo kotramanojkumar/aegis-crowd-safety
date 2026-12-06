@@ -20,6 +20,9 @@ interface AlertItem {
   measured_value: number;
   threshold_value: number;
   snapshot_key: string;
+  priority_score?: number;
+  priority_band?: string;
+  priority_reasons?: string[];
   playbook?: { title: string; steps: string[] };
   created_at: string;
 }
@@ -29,7 +32,7 @@ interface ZoneOption {
   name: string;
 }
 
-export function AlertsPanel({ token }: { token: string }) {
+export function AlertsPanel({ token, activeVenueId = "" }: { token: string; activeVenueId?: string }) {
   const [rules, setRules] = useState<RuleItem[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [zones, setZones] = useState<ZoneOption[]>([]);
@@ -41,14 +44,20 @@ export function AlertsPanel({ token }: { token: string }) {
   const [escalate, setEscalate] = useState(120);
   const [msg, setMsg] = useState<string | null>(null);
   const [selectedAlert, setSelectedAlert] = useState<AlertItem | null>(null);
+  const [sortBy, setSortBy] = useState<"priority" | "created_at">("priority");
 
   const authHeaders = { Authorization: `Bearer ${token}` };
 
   async function refresh() {
+    const params = new URLSearchParams();
+    if (activeVenueId) params.set("venue_id", activeVenueId);
+    params.set("sort_by", sortBy);
+    const aq = `?${params.toString()}`;
+    const vq = activeVenueId ? `?venue_id=${encodeURIComponent(activeVenueId)}` : "";
     const [rRes, aRes, zRes] = await Promise.all([
-      fetch("/api/v1/rules", { headers: authHeaders }),
-      fetch("/api/v1/alerts", { headers: authHeaders }),
-      fetch("/api/v1/zones", { headers: authHeaders }),
+      fetch(`/api/v1/rules${vq}`, { headers: authHeaders }),
+      fetch(`/api/v1/alerts${aq}`, { headers: authHeaders }),
+      fetch(`/api/v1/zones${vq}`, { headers: authHeaders }),
     ]);
     if (rRes.ok) setRules((await rRes.json()).items || []);
     if (aRes.ok) setAlerts((await aRes.json()).items || []);
@@ -61,9 +70,11 @@ export function AlertsPanel({ token }: { token: string }) {
 
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, 4000);
+    const t = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 4000);
     return () => clearInterval(t);
-  }, [token]);
+  }, [token, activeVenueId, sortBy]);
 
   async function createRule(e: React.FormEvent) {
     e.preventDefault();
@@ -201,29 +212,47 @@ export function AlertsPanel({ token }: { token: string }) {
         <div className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-white">Live Alerts Feed ({alerts.length})</h3>
-            {alerts.length > 0 && (
+            <div className="flex items-center gap-2">
               <button
-                onClick={async () => {
-                  const res = await fetch("/api/v1/alerts", { method: "DELETE", headers: authHeaders });
-                  if (res.ok) await refresh();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition"
+                type="button"
+                aria-label="Toggle alert sort order"
+                onClick={() => setSortBy((s) => (s === "priority" ? "created_at" : "priority"))}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                Clear All
+                Sort: {sortBy === "priority" ? "Priority" : "Latest"}
               </button>
-            )}
+              {alerts.length > 0 && (
+                <button
+                  onClick={async () => {
+                    const res = await fetch("/api/v1/alerts", { method: "DELETE", headers: authHeaders });
+                    if (res.ok) await refresh();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Clear All
+                </button>
+              )}
+            </div>
           </div>
           {alerts.map((a) => (
             <div key={a.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 flex flex-col md:flex-row gap-3 justify-between">
               <div className="space-y-1">
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {a.priority_band && (
+                    <span className={`px-2 py-0.5 rounded font-mono font-bold ${a.priority_band === "P1" ? "bg-rose-600/30 text-rose-200 border border-rose-500/40" : a.priority_band === "P2" ? "bg-amber-600/30 text-amber-200 border border-amber-500/40" : "bg-slate-800 text-slate-300"}`}>
+                      {a.priority_band} ({a.priority_score ?? 0})
+                    </span>
+                  )}
                   <span className={`px-2 py-0.5 rounded-full font-medium uppercase ${a.severity === "critical" ? "bg-rose-500/20 text-rose-300" : "bg-amber-500/20 text-amber-300"}`}>{a.severity}</span>
                   <span className="font-semibold text-white">{a.alert_type}</span>
                   <span className="text-slate-400">· {a.status}</span>
                 </div>
                 <p className="text-xs text-slate-200">{a.explanation}</p>
                 <div className="text-[11px] text-slate-400">Measured: {a.measured_value} vs Threshold: {a.threshold_value}</div>
+                {a.priority_reasons && a.priority_reasons.length > 0 && (
+                  <div className="text-[10px] font-mono text-slate-400">Priority factors: {a.priority_reasons.join(" · ")}</div>
+                )}
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button onClick={() => alertAction(a.id, "ack")} className="inline-flex items-center gap-1 rounded bg-emerald-600/20 border border-emerald-500/40 px-2 py-1 text-[11px] text-emerald-300">
                     <Check className="w-3 h-3" /> Acknowledge
@@ -252,13 +281,9 @@ export function AlertsPanel({ token }: { token: string }) {
                   </div>
                 )}
               </div>
-              {a.snapshot_key && (
-                <img
-                  src={`/api/v1/media/${a.snapshot_key}?token=${encodeURIComponent(token)}`}
-                  alt="Alert snapshot"
-                  className="w-36 h-24 object-cover rounded border border-slate-800 shrink-0"
-                />
-              )}
+              <span className="text-[10px] font-mono-data text-slate-400 border border-slate-800 rounded px-2 py-0.5 shrink-0 self-start">
+                Metadata only · Zero-media privacy
+              </span>
             </div>
           ))}
           {alerts.length === 0 && <p className="text-xs text-slate-400">No alerts fired yet.</p>}
