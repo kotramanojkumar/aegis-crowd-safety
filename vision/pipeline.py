@@ -75,6 +75,103 @@ class PersonTracker:
         self.last_error = ""
         self._model = None
         self._load_attempted = False
+        self._hog = None
+        self._mog = None
+        self._fallback_tracks: dict[int, tuple[float, float, int]] = {}
+        self._next_fallback_id = 1
+
+    def _init_lightweight_fallback(self) -> None:
+        self._mog = cv2.createBackgroundSubtractorMOG2(history=120, varThreshold=32, detectShadows=False)
+        if hasattr(cv2, "HOGDescriptor"):
+            try:
+                hog = cv2.HOGDescriptor()
+                hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
+                self._hog = hog
+            except Exception:
+                self._hog = None
+        self.active_backend = "opencv_fallback"
+
+    @staticmethod
+    def _box_iou(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
+        ix1, iy1 = max(a[0], b[0]), max(a[1], b[1])
+        ix2, iy2 = min(a[2], b[2]), min(a[3], b[3])
+        iw, ih = max(0, ix2 - ix1), max(0, iy2 - iy1)
+        inter = iw * ih
+        if inter <= 0:
+            return 0.0
+        area_a = max(1, (a[2] - a[0]) * (a[3] - a[1]))
+        area_b = max(1, (b[2] - b[0]) * (b[3] - b[1]))
+        return inter / float(area_a + area_b - inter)
+
+    def _detect_lightweight(self, frame: np.ndarray) -> list[TrackedPerson]:
+        if self._mog is None:
+            return []
+        h, w = frame.shape[:2]
+        scale = min(1.0, 480.0 / max(1, w))
+        small = cv2.resize(frame, (int(w * scale), int(h * scale))) if scale < 1.0 else frame
+        sh, sw = small.shape[:2]
+        frame_area = float(max(1, sh * sw))
+
+        candidates: list[tuple[int, int, int, int, float]] = []
+        if self._hog is not None:
+            rects, _ = self._hog.detectMultiScale(small, winStride=(8, 8), padding=(8, 8), scale=1.05)
+            for (rx, ry, rw, rh) in rects:
+                candidates.append((int(rx), int(ry), int(rx + rw), int(ry + rh), 0.72))
+
+        fg = self._mog.apply(small)
+        _, bw = cv2.threshold(fg, 200, 255, cv2.THRESH_BINARY)
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        bw = cv2.morphologyEx(bw, cv2.MORPH_OPEN, kernel)
+        bw = cv2.dilate(bw, None, iterations=2)
+        cnts, _ = cv2.findContours(bw, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for c in cnts:
+            area = cv2.contourArea(c)
+            if area < 180 or area > frame_area * 0.45:
+                continue
+            bx, by, bw_box, bh_box = cv2.boundingRect(c)
+            candidates.append((bx, by, bx + bw_box, by + bh_box, 0.55))
+
+        candidates.sort(key=lambda item: item[4], reverse=True)
+        kept: list[tuple[int, int, int, int, float]] = []
+        for cand in candidates:
+            cbox = cand[:4]
+            if any(self._box_iou(cbox, k[:4]) >= 0.35 for k in kept):
+                continue
+            kept.append(cand)
+
+        inv = 1.0 / scale
+        max_dist = max(40.0, 0.08 * w)
+        used_ids: set[int] = set()
+        people: list[TrackedPerson] = []
+        for x1, y1, x2, y2, conf in kept:
+            ox1, oy1, ox2, oy2 = int(x1 * inv), int(y1 * inv), int(x2 * inv), int(y2 * inv)
+            cx, cy = (ox1 + ox2) * 0.5, (oy1 + oy2) * 0.5
+            best_id = None
+            best_d = max_dist
+            for tid, (px, py, _) in self._fallback_tracks.items():
+                if tid in used_ids:
+                    continue
+                d = ((cx - px) ** 2 + (cy - py) ** 2) ** 0.5
+                if d < best_d:
+                    best_d = d
+                    best_id = tid
+            if best_id is None:
+                best_id = self._next_fallback_id
+                self._next_fallback_id += 1
+            used_ids.add(best_id)
+            self._fallback_tracks[best_id] = (cx, cy, 0)
+            people.append(TrackedPerson(track_id=best_id, bbox=(ox1, oy1, ox2, oy2), confidence=conf))
+
+        stale = []
+        for tid, (px, py, missed) in list(self._fallback_tracks.items()):
+            if tid not in used_ids:
+                if missed >= 15:
+                    stale.append(tid)
+                else:
+                    self._fallback_tracks[tid] = (px, py, missed + 1)
+        for tid in stale:
+            del self._fallback_tracks[tid]
+        return people
 
     @staticmethod
     def resolve_backend_path(pt_path: Path, backend: str) -> Path:
@@ -118,21 +215,23 @@ class PersonTracker:
                 logger.warning("Requested backend '%s' failed (%s); falling back to pytorch", self.requested_backend, exc)
 
         if not pt_path.exists():
-            self.active_backend = "passthrough"
-            self.last_error = f"Model weights not found at {pt_path}"
-            logger.warning("Model weights not found at %s; running passthrough mode", pt_path)
+            self.last_error = f"Model weights not found at {pt_path}; using OpenCV fallback"
+            self._init_lightweight_fallback()
+            logger.warning("Model weights not found at %s; running OpenCV lightweight fallback", pt_path)
             return
         try:
             self._load_backend(pt_path, "pytorch")
         except Exception as exc:
             logger.exception("Failed to load PyTorch YOLO model: %s", exc)
             self._model = None
-            self.active_backend = "passthrough"
             self.last_error = str(exc)
+            self._init_lightweight_fallback()
 
     def detect_and_track(self, frame: np.ndarray) -> list[TrackedPerson]:
         self._ensure_model()
         if self._model is None:
+            if self.active_backend == "opencv_fallback":
+                return self._detect_lightweight(frame)
             return []
         try:
             results = self._model.track(

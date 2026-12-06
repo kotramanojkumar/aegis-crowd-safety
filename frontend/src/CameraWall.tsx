@@ -67,7 +67,7 @@ export function CameraWall({ token, activeVenueId = "" }: Props) {
         setStreamFailed((prev) => {
           const next = { ...prev };
           for (const c of items) {
-            if (c.status === "offline") next[c.id] = false;
+            if (c.status === "offline" || c.fps > 0) next[c.id] = false;
           }
           return next;
         });
@@ -399,6 +399,15 @@ export function CameraWall({ token, activeVenueId = "" }: Props) {
                     <div className="text-xs text-amber-300">
                       {cam.last_error || "Camera disconnected"}
                     </div>
+                  )}
+                  {streamFailed[cam.id] && (
+                    <button
+                      type="button"
+                      onClick={() => setStreamFailed((prev) => ({ ...prev, [cam.id]: false }))}
+                      className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200"
+                    >
+                      Retry stream
+                    </button>
                   )}
                 </div>
               )}

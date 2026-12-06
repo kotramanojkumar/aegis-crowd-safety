@@ -14,7 +14,7 @@ services:
       - key: CS_COOKIE_SECURE
         value: "true"
       - key: CS_AUTO_START_DEMO
-        value: "false"
+        value: "true"
       - key: CS_ENCRYPTION_KEY
         sync: false
       - key: CS_PUBLIC_BASE_URL
