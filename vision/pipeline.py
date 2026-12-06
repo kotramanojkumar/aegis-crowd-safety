@@ -270,6 +270,11 @@ class PersonTracker:
                 logger.warning("Requested backend '%s' failed (%s); falling back to pytorch", self.requested_backend, exc)
 
         if not pt_path.exists():
+            try:
+                if self._load_backend(pt_path, "onnx"):
+                    return
+            except Exception as exc:
+                logger.warning("ONNX fallback failed (%s); falling back to OpenCV", exc)
             self.last_error = f"Model weights not found at {pt_path}; using OpenCV fallback"
             self._init_lightweight_fallback()
             logger.warning("Model weights not found at %s; running OpenCV lightweight fallback", pt_path)
