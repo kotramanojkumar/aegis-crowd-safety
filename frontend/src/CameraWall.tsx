@@ -40,7 +40,7 @@ export function CameraWall({ token, activeVenueId = "" }: Props) {
   const [blurFaces, setBlurFaces] = useState(false);
 
   const [name, setName] = useState("Demo Entrance");
-  const [sourceType, setSourceType] = useState<"file" | "webcam" | "webcam_secondary" | "http" | "rtsp">("file");
+  const [sourceType, setSourceType] = useState<"file" | "browser_cam" | "webcam" | "webcam_secondary" | "http" | "rtsp">("file");
   const [sourceUri, setSourceUri] = useState("samples/demo.mp4");
   const [floorLabel, setFloorLabel] = useState("Ground Floor");
   const [busy, setBusy] = useState(false);
@@ -49,7 +49,34 @@ export function CameraWall({ token, activeVenueId = "" }: Props) {
   const [thresholdInput, setThresholdInput] = useState<number>(10);
   const [alerts, setAlerts] = useState<OvercrowdAlert[]>([]);
   const [streamFailed, setStreamFailed] = useState<Record<string, boolean>>({});
+  const [browserCamId, setBrowserCamId] = useState<string | null>(null);
+  const browserStreamRef = useRef<MediaStream | null>(null);
+  const browserWsRef = useRef<WebSocket | null>(null);
+  const browserTimerRef = useRef<number | null>(null);
+  const browserVideoRef = useRef<HTMLVideoElement | null>(null);
   const wasOverRef = useRef(false);
+
+  function stopBrowserCamera() {
+    if (browserTimerRef.current) {
+      window.clearInterval(browserTimerRef.current);
+      browserTimerRef.current = null;
+    }
+    if (browserWsRef.current) {
+      browserWsRef.current.close();
+      browserWsRef.current = null;
+    }
+    if (browserStreamRef.current) {
+      browserStreamRef.current.getTracks().forEach((t) => t.stop());
+      browserStreamRef.current = null;
+    }
+    setBrowserCamId(null);
+  }
+
+  useEffect(() => {
+    return () => {
+      stopBrowserCamera();
+    };
+  }, []);
 
   const authHeaders = { Authorization: `Bearer ${token}` };
 
@@ -132,11 +159,86 @@ export function CameraWall({ token, activeVenueId = "" }: Props) {
     return () => clearInterval(timer);
   }, [token]);
 
+  async function startBrowserCamera() {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setMsg("Browser camera requires HTTPS (or localhost) and camera permissions.");
+      return;
+    }
+    stopBrowserCamera();
+    const media = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 960 }, height: { ideal: 540 } },
+      audio: false,
+    });
+    const pairRes = await fetch("/api/v1/mobile/pair", {
+      method: "POST",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ public_base_url: window.location.origin }),
+    });
+    const pairData = await pairRes.json();
+    if (!pairRes.ok) {
+      media.getTracks().forEach((t) => t.stop());
+      setMsg(pairData.detail || "Failed to initialize browser camera pairing.");
+      return;
+    }
+    const connRes = await fetch("/api/v1/mobile/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Pair ${pairData.pair_token}` },
+      body: JSON.stringify({ device_name: name || "Browser Webcam" }),
+    });
+    const connData = await connRes.json();
+    if (!connRes.ok) {
+      media.getTracks().forEach((t) => t.stop());
+      setMsg(connData.detail || "Failed to connect browser camera.");
+      return;
+    }
+
+    const vid = document.createElement("video");
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.srcObject = media;
+    await vid.play();
+    browserVideoRef.current = vid;
+    browserStreamRef.current = media;
+    setBrowserCamId(connData.camera_id);
+
+    const proto = window.location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${proto}://${window.location.host}/ws/mobile/${connData.camera_id}/ingest?token=${encodeURIComponent(connData.ingest_token)}`);
+    ws.binaryType = "arraybuffer";
+    browserWsRef.current = ws;
+
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    browserTimerRef.current = window.setInterval(() => {
+      if (!ctx || ws.readyState !== WebSocket.OPEN || vid.videoWidth === 0) return;
+      const w = 640;
+      const h = Math.round((vid.videoHeight / vid.videoWidth) * w) || 360;
+      canvas.width = w;
+      canvas.height = h;
+      ctx.drawImage(vid, 0, 0, w, h);
+      canvas.toBlob(
+        (blob) => {
+          if (blob && ws.readyState === WebSocket.OPEN) {
+            blob.arrayBuffer().then((buf) => ws.send(buf));
+          }
+        },
+        "image/jpeg",
+        0.7
+      );
+    }, 125);
+
+    setMsg(`Streaming ${connData.camera_name} from this browser — live count active.`);
+    await refresh();
+  }
+
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
     try {
+      if (sourceType === "browser_cam") {
+        await startBrowserCamera();
+        return;
+      }
       const res = await fetch("/api/v1/cameras", {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
@@ -165,6 +267,9 @@ export function CameraWall({ token, activeVenueId = "" }: Props) {
 
   async function handleDelete(id: string) {
     try {
+      if (browserCamId === id) {
+        stopBrowserCamera();
+      }
       await fetch(`/api/v1/cameras/${id}`, { method: "DELETE", headers: authHeaders });
       if (fullscreenId === id) setFullscreenId(null);
       await refresh();
@@ -200,12 +305,15 @@ export function CameraWall({ token, activeVenueId = "" }: Props) {
           <select
             value={sourceType}
             onChange={(e) => {
-              const v = e.target.value as "file" | "webcam" | "webcam_secondary" | "http" | "rtsp";
+              const v = e.target.value as "file" | "browser_cam" | "webcam" | "webcam_secondary" | "http" | "rtsp";
               setSourceType(v);
               if (!floorLabel.trim()) setFloorLabel("Ground Floor");
               if (v === "file") {
                 setName("Demo Entrance");
                 setSourceUri("samples/demo.mp4");
+              } else if (v === "browser_cam") {
+                setName("Browser Webcam");
+                setSourceUri("browser://camera");
               } else if (v === "webcam") {
                 setName("Built-in Webcam");
                 setSourceUri("0");
@@ -224,8 +332,9 @@ export function CameraWall({ token, activeVenueId = "" }: Props) {
             className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           >
             <option value="file">Local Sample Video</option>
-            <option value="webcam">Webcam</option>
-            <option value="webcam_secondary">USB Webcam (Secondary Camera)</option>
+            <option value="browser_cam">Browser Webcam (This Device)</option>
+            <option value="webcam">USB Webcam (Server)</option>
+            <option value="webcam_secondary">USB Webcam (Secondary Server)</option>
             <option value="http">HTTP / IP Webcam</option>
             <option value="rtsp">RTSP / ONVIF Stream</option>
           </select>
@@ -253,6 +362,18 @@ export function CameraWall({ token, activeVenueId = "" }: Props) {
           </div>
         </form>
         {msg && <p className="mt-2 text-xs text-emerald-300">{msg}</p>}
+        {browserCamId && (
+          <div className="mt-2 flex items-center gap-3 text-xs text-emerald-300">
+            <span>Browser webcam streaming active.</span>
+            <button
+              type="button"
+              onClick={stopBrowserCamera}
+              className="rounded bg-rose-600/80 hover:bg-rose-500 px-2 py-0.5 text-[11px] text-white"
+            >
+              Stop Browser Camera
+            </button>
+          </div>
+        )}
       </div>
 
       {isOvercrowded && (

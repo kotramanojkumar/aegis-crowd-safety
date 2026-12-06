@@ -16,7 +16,8 @@ research
 experiments
 docs
 data
-models
+models/*
+!models/person-detector.onnx
 certs
 .vscode
 .idea

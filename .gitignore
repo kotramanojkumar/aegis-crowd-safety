@@ -19,7 +19,8 @@ data/ultralytics/
 data/media/
 
 # Local model weights & certificates
-models/
+models/*
+!models/person-detector.onnx
 certs/
 
 # Frontend dependencies & generated build output

@@ -74,6 +74,8 @@ class PersonTracker:
         self.active_backend = "none"
         self.last_error = ""
         self._model = None
+        self._onnx_session = None
+        self._onnx_input_name = ""
         self._load_attempted = False
         self._hog = None
         self._mog = None
@@ -103,48 +105,13 @@ class PersonTracker:
         area_b = max(1, (b[2] - b[0]) * (b[3] - b[1]))
         return inter / float(area_a + area_b - inter)
 
-    def _detect_lightweight(self, frame: np.ndarray) -> list[TrackedPerson]:
-        if self._mog is None:
-            return []
-        h, w = frame.shape[:2]
-        scale = min(1.0, 480.0 / max(1, w))
-        small = cv2.resize(frame, (int(w * scale), int(h * scale))) if scale < 1.0 else frame
-        sh, sw = small.shape[:2]
-        frame_area = float(max(1, sh * sw))
-
-        candidates: list[tuple[int, int, int, int, float]] = []
-        if self._hog is not None:
-            rects, _ = self._hog.detectMultiScale(small, winStride=(8, 8), padding=(8, 8), scale=1.05)
-            for (rx, ry, rw, rh) in rects:
-                candidates.append((int(rx), int(ry), int(rx + rw), int(ry + rh), 0.72))
-
-        fg = self._mog.apply(small)
-        _, bw = cv2.threshold(fg, 200, 255, cv2.THRESH_BINARY)
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-        bw = cv2.morphologyEx(bw, cv2.MORPH_OPEN, kernel)
-        bw = cv2.dilate(bw, None, iterations=2)
-        cnts, _ = cv2.findContours(bw, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        for c in cnts:
-            area = cv2.contourArea(c)
-            if area < 180 or area > frame_area * 0.45:
-                continue
-            bx, by, bw_box, bh_box = cv2.boundingRect(c)
-            candidates.append((bx, by, bx + bw_box, by + bh_box, 0.55))
-
-        candidates.sort(key=lambda item: item[4], reverse=True)
-        kept: list[tuple[int, int, int, int, float]] = []
-        for cand in candidates:
-            cbox = cand[:4]
-            if any(self._box_iou(cbox, k[:4]) >= 0.35 for k in kept):
-                continue
-            kept.append(cand)
-
-        inv = 1.0 / scale
-        max_dist = max(40.0, 0.08 * w)
+    def _assign_centroid_tracks(
+        self, boxes_with_conf: list[tuple[int, int, int, int, float]], frame_w: int
+    ) -> list[TrackedPerson]:
+        max_dist = max(40.0, 0.08 * frame_w)
         used_ids: set[int] = set()
         people: list[TrackedPerson] = []
-        for x1, y1, x2, y2, conf in kept:
-            ox1, oy1, ox2, oy2 = int(x1 * inv), int(y1 * inv), int(x2 * inv), int(y2 * inv)
+        for ox1, oy1, ox2, oy2, conf in boxes_with_conf:
             cx, cy = (ox1 + ox2) * 0.5, (oy1 + oy2) * 0.5
             best_id = None
             best_d = max_dist
@@ -173,6 +140,87 @@ class PersonTracker:
             del self._fallback_tracks[tid]
         return people
 
+    def _detect_onnx_direct(self, frame: np.ndarray, conf_thresh: float = 0.25) -> list[TrackedPerson]:
+        if self._onnx_session is None:
+            return []
+        h, w = frame.shape[:2]
+        scale = min(640.0 / max(1, w), 640.0 / max(1, h))
+        nw, nh = int(round(w * scale)), int(round(h * scale))
+        pad_w, pad_h = (640 - nw) // 2, (640 - nh) // 2
+        resized = cv2.resize(frame, (nw, nh))
+        canvas = np.full((640, 640, 3), 114, dtype=np.uint8)
+        canvas[pad_h : pad_h + nh, pad_w : pad_w + nw] = resized
+        blob = np.transpose(canvas[:, :, ::-1].astype(np.float32) / 255.0, (2, 0, 1))[None, ...]
+
+        preds = self._onnx_session.run(None, {self._onnx_input_name: blob})[0][0].T
+        person_scores = preds[:, 4]
+        mask = person_scores >= conf_thresh
+        if not np.any(mask):
+            return self._assign_centroid_tracks([], w)
+
+        boxes_xywh = preds[mask, :4]
+        scores = person_scores[mask]
+        nms_boxes: list[list[int]] = []
+        for cx, cy, bw, bh in boxes_xywh:
+            x1 = (cx - bw * 0.5 - pad_w) / scale
+            y1 = (cy - bh * 0.5 - pad_h) / scale
+            nms_boxes.append([int(x1), int(y1), int(bw / scale), int(bh / scale)])
+
+        idxs = cv2.dnn.NMSBoxes(nms_boxes, scores.tolist(), conf_thresh, 0.45)
+        detections: list[tuple[int, int, int, int, float]] = []
+        if len(idxs) > 0:
+            for idx in np.asarray(idxs).flatten().tolist():
+                bx, by, bw_i, bh_i = nms_boxes[idx]
+                x1 = max(0, bx)
+                y1 = max(0, by)
+                x2 = min(w, bx + bw_i)
+                y2 = min(h, by + bh_i)
+                if x2 > x1 and y2 > y1:
+                    detections.append((x1, y1, x2, y2, float(scores[idx])))
+        return self._assign_centroid_tracks(detections, w)
+
+    def _detect_lightweight(self, frame: np.ndarray) -> list[TrackedPerson]:
+        if self._mog is None and self._hog is None:
+            return []
+        h, w = frame.shape[:2]
+        scale = min(1.0, 480.0 / max(1, w))
+        small = cv2.resize(frame, (int(w * scale), int(h * scale))) if scale < 1.0 else frame
+        sh, sw = small.shape[:2]
+        frame_area = float(max(1, sh * sw))
+
+        candidates: list[tuple[int, int, int, int, float]] = []
+        if self._hog is not None:
+            rects, _ = self._hog.detectMultiScale(small, winStride=(8, 8), padding=(8, 8), scale=1.05)
+            for (rx, ry, rw, rh) in rects:
+                candidates.append((int(rx), int(ry), int(rx + rw), int(ry + rh), 0.72))
+        elif self._mog is not None:
+            fg = self._mog.apply(small)
+            _, bw = cv2.threshold(fg, 200, 255, cv2.THRESH_BINARY)
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+            bw = cv2.morphologyEx(bw, cv2.MORPH_OPEN, kernel)
+            bw = cv2.dilate(bw, None, iterations=2)
+            cnts, _ = cv2.findContours(bw, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            for c in cnts:
+                area = cv2.contourArea(c)
+                if area < 250 or area > frame_area * 0.35:
+                    continue
+                bx, by, bw_box, bh_box = cv2.boundingRect(c)
+                if bh_box <= bw_box * 1.1:
+                    continue
+                candidates.append((bx, by, bx + bw_box, by + bh_box, 0.55))
+
+        candidates.sort(key=lambda item: item[4], reverse=True)
+        kept: list[tuple[int, int, int, int, float]] = []
+        for cand in candidates:
+            cbox = cand[:4]
+            if any(self._box_iou(cbox, k[:4]) >= 0.35 for k in kept):
+                continue
+            kept.append(cand)
+
+        inv = 1.0 / scale
+        scaled = [(int(x1 * inv), int(y1 * inv), int(x2 * inv), int(y2 * inv), conf) for x1, y1, x2, y2, conf in kept]
+        return self._assign_centroid_tracks(scaled, w)
+
     @staticmethod
     def resolve_backend_path(pt_path: Path, backend: str) -> Path:
         if backend == "onnx":
@@ -187,8 +235,15 @@ class PersonTracker:
             self.last_error = f"Artifact for backend '{backend}' not found at {target}"
             return False
         if backend == "onnx":
-            import onnxruntime  # noqa: F401
-        elif backend == "openvino":
+            import onnxruntime as ort
+
+            self._onnx_session = ort.InferenceSession(str(target), providers=["CPUExecutionProvider"])
+            self._onnx_input_name = self._onnx_session.get_inputs()[0].name
+            self.active_backend = "onnx"
+            self.last_error = ""
+            logger.info("Loaded ONNX Runtime YOLO model directly from %s", target)
+            return True
+        if backend == "openvino":
             import openvino  # noqa: F401
 
         from ultralytics import YOLO
@@ -229,6 +284,8 @@ class PersonTracker:
 
     def detect_and_track(self, frame: np.ndarray) -> list[TrackedPerson]:
         self._ensure_model()
+        if self._onnx_session is not None:
+            return self._detect_onnx_direct(frame)
         if self._model is None:
             if self.active_backend == "opencv_fallback":
                 return self._detect_lightweight(frame)
