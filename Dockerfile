@@ -30,6 +30,7 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
 COPY backend /app/backend
 COPY vision /app/vision
 COPY samples /app/samples
+COPY models /app/models
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 
 RUN useradd -m -u 10001 appuser && \
